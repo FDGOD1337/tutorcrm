@@ -1,0 +1,68 @@
+*{box-sizing:border-box}
+:root{--ink:#162d45;--blue:#2852cd;--line:#dee6ee;--muted:#596c81}
+body{margin:0;background:#f5f7fb;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+.wrap{width:min(1060px,93%);margin:auto}
+header{background:white;border-bottom:1px solid var(--line)}
+.top,.toolbar,.actions,nav,.brand,.item,.who{display:flex;align-items:center;gap:10px}
+.top,.toolbar{justify-content:space-between;flex-wrap:wrap}
+.top{padding:17px 0}
+.brand{font-size:21px;font-weight:780;letter-spacing:-.6px}
+.brand span,.avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--blue);color:white}
+button,select,input{font:inherit;border-radius:10px;padding:10px 15px;background:#fff;color:var(--ink);border:1px solid #d5dfe9;min-height:40px}
+button{font-weight:600;cursor:pointer;font-size:14px}
+button:hover{border-color:var(--blue);color:var(--blue)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8bafff;outline-offset:1px}
+button:disabled{opacity:.55;cursor:wait}
+button.primary,#week button[aria-pressed=true]{color:white;background:var(--blue);border-color:var(--blue)}
+button.primary:hover{background:#143fa9}
+nav button{border:0;color:var(--muted)}
+nav button[aria-pressed=true]{background:#edf2ff;color:var(--blue)}
+#mode,.tag{border-radius:7px;background:#e8eef5;color:#495f74;font-size:13px;font-weight:600;padding:5px 10px}
+main{padding:32px 0}
+h1,h2,p{margin:0}h1{font-size:32px;letter-spacing:-1px}h2{font-size:19px}
+#dates{margin-top:22px}
+#week,#figures{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;margin-top:14px}
+#week button{line-height:1.4;padding:10px 3px;display:grid;justify-items:center;gap:2px;border-radius:14px}
+#week strong{font-size:22px}#week span{font-weight:500;font-size:12px}
+#figures{grid-template-columns:repeat(3,1fr);margin:22px 0}
+.metric{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 22px;font-size:14px;color:var(--muted)}
+.metric b{display:block;font-size:26px;color:var(--ink);margin-top:3px}
+.metric:nth-child(2) b{color:#087965}.metric:nth-child(3) b{color:#a1500e}
+#list{background:white;border-radius:16px;border:1px solid var(--line);margin-top:12px}
+.item{padding:18px 20px;gap:16px;flex-wrap:wrap}
+.item+.item{border-top:1px solid var(--line)}
+.item b{display:block;font-size:16px}
+.item small,.muted,footer{display:block;color:var(--muted);font-size:13px;margin-top:3px}
+.when{min-width:106px}.who{flex:1;min-width:190px;overflow-wrap:anywhere}
+.avatar{background:#e6ecff;color:#3050bb;font-weight:700;min-width:38px}
+.amount{min-width:115px;text-align:right}
+.controls{min-width:200px;display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap}
+.controls button{padding:7px 11px;min-height:36px}
+.tag.done{background:#dff5ec;color:#096854}.tag.debt{background:#fff0d8;color:#93500c}.tag.planned{background:#edf2ff;color:#234cc5}
+.empty{text-align:center;color:var(--muted);padding:38px 12px}
+footer{text-align:center;margin-top:22px}
+dialog{border:0;color:var(--ink);width:min(450px,95%);border-radius:18px;padding:23px}
+dialog::backdrop{background:#10234470}
+label{display:grid;gap:6px;font-size:14px;font-weight:600;margin:13px 0}
+input,select{width:100%;font-size:16px;font-weight:400;min-width:0}
+#fields>p{margin:18px 0;overflow-wrap:anywhere}
+#close{border:0;font-size:22px;padding:0 10px}
+dialog .actions{justify-content:flex-end}
+#notice,#error{color:#a63624;font-size:14px}
+#error:not(:empty),#notice:not(:empty){margin:12px 0}
+@media(max-width:850px){
+ .controls{min-width:auto}.item{gap:12px}.who{min-width:170px}
+ .item .controls:empty{display:none}
+}
+@media(max-width:700px){
+ .top{gap:12px}nav{order:3;width:100%;gap:2px}nav button{flex:1;padding:8px 4px;white-space:nowrap}
+ main{padding-top:19px}h1{font-size:26px}h2{font-size:17px}
+ #week,#figures{gap:5px}#week button{font-size:12px}#week button span{font-size:10px}
+ #week strong{font-size:18px}.metric{padding:11px 7px;font-size:12px;min-width:0;overflow-wrap:anywhere}
+ .metric b{font-size:17px}button{padding:9px 11px}.item{padding:15px;display:grid;grid-template-columns:1fr auto;gap:12px}
+ .when{min-width:0;grid-row:1;grid-column:1}.who{min-width:0;grid-row:2;grid-column:1}
+ .amount{min-width:0;grid-row:2;grid-column:2}.tag{grid-row:1;grid-column:2;justify-self:end}
+ .controls{grid-column:1/-1}.item b{font-size:14px}.avatar{display:none}
+ .who small,.amount small{font-size:12px}#dates .toolbar{gap:5px}#month{font-size:15px}
+ .actions{gap:6px}.controls button{flex:1}
+}
