@@ -6,6 +6,10 @@
 
 **Python 3.11+ · FastAPI · SQLite · JavaScript** · [Правила учёта](tutorcrm/storage.py) · [HTTP API](tutorcrm/api.py) · [Тесты](tests/test_api.py)
 
+![Расписание репетитора с оплатами за день](docs/schedule.png)
+
+[Мобильный вид](docs/phone.png) · [Скачать ZIP](https://github.com/FDGOD1337/tutorcrm/archive/refs/heads/main.zip) · [Запуск на Windows](#запуск-на-windows)
+
 ## Пример работы
 
 За занятие по информатике назначено 1 500 ₽. Уже внесено 500 ₽. Репетитор видит 1 000 ₽ в разделе «К оплате». При следующем платеже на 600 ₽ остаток уменьшится до 400 ₽. После полной оплаты занятие исчезнет из списка долгов и останется в расписании.
