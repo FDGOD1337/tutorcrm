@@ -1,5 +1,25 @@
 # TutorCRM
 
+**[Скачать TutorCRM.exe для Windows x64](https://github.com/FDGOD1337/tutorcrm/releases/latest/download/TutorCRM.exe)** · [Релиз и SHA-256](https://github.com/FDGOD1337/tutorcrm/releases/latest)
+
+Запустите файл двойным кликом. Устанавливать Python не нужно. При первом запуске откроется деморежим. В окне TutorCRM можно выбрать рабочую базу. Данные хранятся в %LOCALAPPDATA%\TutorCRM отдельно от EXE. Чтобы остановить сервер, закройте окно запуска.
+
+<details>
+<summary>Сборка из исходников и проверка версии</summary>
+
+В виртуальном окружении Windows с Python 3.12 выполните команды из корня проекта.
+
+```powershell
+python -m pip install "pyinstaller>=6.16,<7" -r requirements-dev.txt
+python -m unittest -v
+python -m PyInstaller --clean --noconfirm --onefile --windowed --noupx --name TutorCRM --collect-submodules uvicorn --add-data "tutorcrm/static:tutorcrm/static" desktop.py
+Start-Process -Wait -PassThru .\dist\TutorCRM.exe -ArgumentList '--self-test'
+```
+
+Собранный файл находится в папке dist. Успешная самопроверка возвращает код 0. При изменении VERSION в main [GitHub Actions](.github/workflows/windows.yml) собирает и проверяет EXE перед публикацией. Файл без цифровой подписи. Для сверки с SHA256SUMS.txt выполните в папке загрузки `Get-FileHash .\TutorCRM.exe -Algorithm SHA256`.
+
+</details>
+
 [![Tests](https://github.com/FDGOD1337/tutorcrm/actions/workflows/tests.yml/badge.svg)](https://github.com/FDGOD1337/tutorcrm/actions/workflows/tests.yml)
 
 Локальное веб-приложение для одного репетитора. Показывает расписание на неделю, предупреждает о пересечениях занятий и считает остаток по каждому проведённому уроку.
@@ -8,7 +28,7 @@
 
 ![Расписание репетитора с оплатами за день](docs/schedule.png)
 
-[Мобильный вид](docs/phone.png) · [Скачать ZIP](https://github.com/FDGOD1337/tutorcrm/archive/refs/heads/main.zip) · [Запуск на Windows](#запуск-на-windows)
+[Мобильный вид](docs/phone.png) · [Скачать ZIP](https://github.com/FDGOD1337/tutorcrm/archive/refs/heads/main.zip) · [Запуск из исходников на Windows](#запуск-из-исходников-на-windows)
 
 ## Пример работы
 
@@ -21,7 +41,7 @@
 | Отменить запланированный урок | Время освободится. Долг не появится |
 | Открыть две вкладки и провести платежи сверх остатка | После первой записи сервер пересчитает допустимую сумму и отклонит переплату |
 
-## Запуск на Windows
+## Запуск из исходников на Windows
 
 Скачайте [архив с исходниками](https://github.com/FDGOD1337/tutorcrm/archive/refs/heads/main.zip), распакуйте и откройте PowerShell в папке с requirements.txt.
 
@@ -41,7 +61,7 @@ python3 -m venv .venv
 
 Откройте [127.0.0.1:8000](http://127.0.0.1:8000). В демоверсии уже есть четыре вымышленных ученика и восемь занятий. Даты задаются при первом запуске. Остановите сервер сочетанием Ctrl+C.
 
-Без флага `--demo` откроется рабочая база `tutor.sqlite3`. Примеры хранятся в `demo.sqlite3`. Обе базы создаются в текущем каталоге, поэтому запускайте приложение из одной и той же папки. Для резервной копии остановите приложение и скопируйте нужный файл базы.
+При запуске из исходников без флага `--demo` откроется рабочая база `tutor.sqlite3`. Примеры хранятся в `demo.sqlite3`. Обе базы создаются в текущем каталоге, поэтому запускайте приложение из одной и той же папки. Для резервной копии остановите приложение и скопируйте нужный файл базы.
 
 ## Как устроено приложение
 
