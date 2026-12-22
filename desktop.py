@@ -56,6 +56,8 @@ class Launcher:
         self.root, self.folder, self.test = root, folder, test
         self.current = None
         self.preference = folder / "mode.txt"
+        if os.name == "nt":
+            root.iconbitmap(default=str(Path(__file__).resolve().parent / "assets" / "app.ico"))
         root.title("TutorCRM")
         root.resizable(False, False)
         root.protocol("WM_DELETE_WINDOW", self.close)

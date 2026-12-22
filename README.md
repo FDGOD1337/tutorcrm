@@ -12,11 +12,20 @@
 ```powershell
 python -m pip install "pyinstaller>=6.16,<7" -r requirements-dev.txt
 python -m unittest -v
-python -m PyInstaller --clean --noconfirm --onefile --windowed --noupx --name TutorCRM --collect-submodules uvicorn --add-data "tutorcrm/static:tutorcrm/static" desktop.py
+python windows_version.py
+python -m PyInstaller --clean --noconfirm --onefile --windowed --noupx --icon assets/app.ico --add-data "assets/app.ico:assets" --version-file build/version.txt --name TutorCRM --collect-submodules uvicorn --add-data "tutorcrm/static:tutorcrm/static" desktop.py
 Start-Process -Wait -PassThru .\dist\TutorCRM.exe -ArgumentList '--self-test'
 ```
 
-Собранный файл находится в папке dist. Успешная самопроверка возвращает код 0. При изменении VERSION в main [GitHub Actions](.github/workflows/windows.yml) собирает и проверяет EXE перед публикацией. Файл без цифровой подписи. Для сверки с SHA256SUMS.txt выполните в папке загрузки `Get-FileHash .\TutorCRM.exe -Algorithm SHA256`.
+Собранный файл находится в папке dist. Успешная самопроверка возвращает код 0. При изменении VERSION в main [GitHub Actions](.github/workflows/windows.yml) собирает и проверяет EXE перед публикацией. Для сверки с SHA256SUMS.txt выполните в папке загрузки `Get-FileHash .\TutorCRM.exe -Algorithm SHA256`.
+
+Начиная с версии 1.1.0 можно проверить, что загруженный EXE собран в этом репозитории. Выполните в папке загрузки команду [GitHub CLI](https://cli.github.com/).
+
+```powershell
+gh attestation verify .\TutorCRM.exe --repo FDGOD1337/tutorcrm --signer-workflow FDGOD1337/tutorcrm/.github/workflows/windows.yml
+```
+
+Имя автора и номер версии видны в свойствах файла. У сборки нет сертификата Windows Authenticode.
 
 </details>
 
