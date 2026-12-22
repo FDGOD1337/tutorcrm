@@ -29,8 +29,10 @@ class DesktopTests(TestCase):
         desk = self.desk
         desk.activate(False)
         key = desk.student("Илья", "Математика", "1200")
+
         def book(start):
             return desk.lesson(key, "05.01.2027", start, "90", "1500")
+
         self.assertEqual(book("10:00"), date(2027, 1, 5))
         with self.assertRaises(storage.Conflict):
             book("11:29")
@@ -79,3 +81,23 @@ class DesktopTests(TestCase):
         desk.finish(current["id"], "done")
         with self.assertRaises(storage.Conflict):
             desk.move(current, "04.02.2027")
+
+    def test_backups_are_isolated_and_never_replace_files(self):
+        desk = self.desk
+        demo = desk.folder / "demo-copy.sqlite3"
+        desk.backup(demo)
+        with storage.connection(demo) as db:
+            self.assertEqual(storage.snapshot(db), desk.read())
+        desk.activate(False)
+        desk.student("Ирина", "Алгебра", "900")
+        with self.assertRaises(FileExistsError):
+            desk.backup(demo)
+        with self.assertRaises(FileExistsError):
+            desk.backup(desk.path)
+        other = desk.folder / "рабочая копия.sqlite3"
+        desk.backup(other)
+        desk.student("Андрей", "Физика", "1000")
+        with storage.connection(other) as db:
+            self.assertEqual(len(storage.snapshot(db)["students"]), 1)
+        with storage.connection(demo) as db:
+            self.assertEqual(len(storage.snapshot(db)["students"]), 4)

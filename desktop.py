@@ -155,6 +155,63 @@ class DayButton(QPushButton):
 
 
 class Window(Base):
+    preset_title, preset_icon = "Занятия", "calendar"
+    preset_items = [
+        ("fee", "Цена для нового ученика, ₽", "1000"),
+        ("duration", "Длительность, мин", "60"),
+        ("start", "Начало, ЧЧ:ММ", "15:00"),
+    ]
+    preset_hint = "Значения подставляются в новые формы. Стоимость занятий существующих учеников не изменится."
+    instructions = [
+        "Добавьте ученика и назначьте занятие. Для переноса перетащите урок на нужный день.",
+        "Отметьте урок проведённым и внесите оплату. Можно записать часть суммы.",
+        "Чтобы сохранить копию активной базы, откройте «Занятия» в настройках.",
+    ]
+
+    def validate_presets(self, values):
+        from tutorcrm.desk import minutes, number
+
+        number(values["fee"], "Стоимость")
+        length = number(values["duration"], "Длительность", 15, 240)
+        if minutes(values["start"]) + length > 1440:
+            raise ValueError("Урок должен закончиться до конца дня.")
+
+    def extra_shortcuts(self):
+        return [
+            ("Ctrl+N", "Новое занятие", self.new_lesson),
+            ("Ctrl+Shift+N", "Новый ученик", lambda: self.student().exec()),
+            ("Ctrl+T", "Перейти к сегодняшнему дню", lambda: self.choose(date.today())),
+        ]
+
+    def backup_dialog(self, parent):
+        from PySide6.QtWidgets import QFileDialog
+        from datetime import datetime
+
+        name = f"{self.desk.path.stem}-{datetime.now():%Y-%m-%d_%H-%M-%S}.sqlite3"
+        path = QFileDialog.getSaveFileName(
+            parent,
+            "Сохранить копию базы",
+            name,
+            "SQLite (*.sqlite3)",
+            options=QFileDialog.DontConfirmOverwrite,
+        )[0]
+        if path:
+            target = Path(path)
+            if target.suffix.lower() != ".sqlite3":
+                target = Path(str(target) + ".sqlite3")
+            try:
+                self.desk.backup(target)
+            except FileExistsError:
+                QMessageBox.warning(
+                    parent, "Резервная копия", "Файл уже существует. Выберите другое имя."
+                )
+            except (OSError, sqlite3.Error) as exc:
+                QMessageBox.warning(parent, "Не удалось сохранить копию", str(exc))
+            else:
+                QMessageBox.information(
+                    parent, "Резервная копия", f"Копия базы сохранена.\n{target}"
+                )
+
     def __init__(self, folder=None, test=False):
         super().__init__("TutorCRM", "Занятия и оплаты", ACCENTS, test)
         self.desk = Desk(folder or Path(os.getenv("LOCALAPPDATA", Path.home())) / "TutorCRM")
@@ -167,7 +224,7 @@ class Window(Base):
         folder_button.setToolTip("Папка с базами")
         folder_button.setFixedSize(36, 36)
         for w in (self.mode, self.switch_button, folder_button):
-            self.bar.insertWidget(self.bar.count() - 1, w)
+            self.bar.insertWidget(self.bar.count() - 2, w)
 
         nav, row = box(True, gap=6)
         self.tabs = []
@@ -247,6 +304,9 @@ class Window(Base):
         self.refresh()
         self.resize(1080, 728)
         self.setMinimumSize(930, 636)
+        from preferences import install
+
+        install(self)
 
     def show_tab(self, index):
         self.tab = index
@@ -405,7 +465,7 @@ class Window(Base):
             [
                 ("name", "Имя", ""),
                 ("subject", "Предмет", ""),
-                ("fee", "Стоимость занятия, ₽", "1000"),
+                ("fee", "Стоимость занятия, ₽", self.options["fee"]),
             ],
             save,
         )
@@ -428,8 +488,8 @@ class Window(Base):
             [
                 ("student", "Ученик", [s["name"] for s in students]),
                 ("day", "Дата", self.day),
-                ("start", "Начало, ЧЧ:ММ", "15:00"),
-                ("duration", "Длительность, мин", "60"),
+                ("start", "Начало, ЧЧ:ММ", self.options["start"]),
+                ("duration", "Длительность, мин", self.options["duration"]),
                 ("fee", "Стоимость, ₽", students[0]["fee"]),
             ],
             save,
@@ -509,6 +569,13 @@ def check(app):
     with tempfile.TemporaryDirectory() as tmp:
         win = Window(tmp, test=True)
         win.show()
+        from preferences import Preferences
+
+        panel = Preferences(win, 2)
+        panel.show()
+        app.processEvents()
+        assert panel.stack.currentIndex() == 2 and not panel.grab().isNull()
+        panel.reject()
         app.processEvents()
         assert win.desk.demo and len(win.students) == 4
         win.theme.click()

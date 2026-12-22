@@ -1,4 +1,5 @@
 """Local operations used by the desktop application. No HTTP or event loop."""
+
 from datetime import datetime
 from pathlib import Path
 
@@ -62,8 +63,14 @@ class Desk:
     def lesson(self, student_id, day, start, duration, fee):
         date = parse_day(day)
         with storage.connection(self.path, write=True) as db:
-            storage.schedule(db, student_id, date.isoformat(), minutes(start),
-                             number(duration, "Длительность", 15, 240), number(fee, "Стоимость"))
+            storage.schedule(
+                db,
+                student_id,
+                date.isoformat(),
+                minutes(start),
+                number(duration, "Длительность", 15, 240),
+                number(fee, "Стоимость"),
+            )
         return date
 
     def finish(self, lesson_id, status):
@@ -91,3 +98,25 @@ class Desk:
             if other:
                 raise storage.Conflict("Время занято. Выберите другой день.")
             db.execute("UPDATE lessons SET day=? WHERE id=?", (target, row["id"]))
+
+    def backup(self, target):
+        """Copy a consistent snapshot into a new file without replacing other databases."""
+        import sqlite3
+        from contextlib import closing
+
+        target = Path(target)
+        if not self.path.is_file():
+            raise FileNotFoundError("Активная база не найдена.")
+        with target.open("xb"):
+            pass
+        try:
+            with closing(
+                sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as source:
+                with closing(sqlite3.connect(target)) as destination:
+                    source.backup(destination)
+                    if destination.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                        raise sqlite3.DatabaseError("Проверка резервной копии не пройдена.")
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
