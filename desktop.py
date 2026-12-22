@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from tutorcrm.desk import Desk, parse_day
+from report_ui import Summary
 from ui import Base, Grid, box, button, label, launch, open_path
 
 DAYS = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
@@ -163,9 +164,9 @@ class Window(Base):
     ]
     preset_hint = "Значения подставляются в новые формы. Стоимость занятий существующих учеников не изменится."
     instructions = [
-        "Добавьте ученика и назначьте занятие. Для переноса перетащите урок на нужный день.",
-        "Отметьте урок проведённым и внесите оплату. Можно записать часть суммы.",
-        "Чтобы сохранить копию активной базы, откройте «Занятия» в настройках.",
+        "Для серии уроков укажите число недель. Перенос и отмена затронут только выбранный урок.",
+        "Отметьте занятие проведённым и внесите сумму и дату платежа. Допускается частичная оплата.",
+        "«Итоги» показывают начисления по дате урока и поступления по дате платежа. Копия базы — в настройках занятий.",
     ]
 
     def validate_presets(self, values):
@@ -178,6 +179,7 @@ class Window(Base):
 
     def extra_shortcuts(self):
         return [
+            ("Ctrl+R", "Итоги за период", lambda: self.show_tab(3)),
             ("Ctrl+N", "Новое занятие", self.new_lesson),
             ("Ctrl+Shift+N", "Новый ученик", lambda: self.student().exec()),
             ("Ctrl+T", "Перейти к сегодняшнему дню", lambda: self.choose(date.today())),
@@ -228,7 +230,7 @@ class Window(Base):
 
         nav, row = box(True, gap=6)
         self.tabs = []
-        for i, title in enumerate(("Расписание", "Ученики", "К оплате")):
+        for i, title in enumerate(("Расписание", "Ученики", "К оплате", "Итоги")):
             b = button(title, lambda i=i: self.show_tab(i), "tab")
             b.setCheckable(True)
             self.tabs.append(b)
@@ -275,9 +277,13 @@ class Window(Base):
             numbers.addWidget(tile, 1)
             self.stats.append((title, value))
         self.body.addWidget(stats)
+        self.stats_widget = stats
 
         panel, layout = box(kind="card", margin=16, gap=10)
         self.body.addWidget(panel, 1)
+        self.main_panel = panel
+        self.summary = Summary(self)
+        self.body.addWidget(self.summary.widget, 1)
         title_bar, row = box(True)
         self.title = label("", "heading")
         row.addWidget(self.title)
@@ -308,7 +314,15 @@ class Window(Base):
 
         install(self)
 
+    def apply_options(self, previous):
+        super().apply_options(previous)
+        self.summary.table.verticalHeader().setDefaultSectionSize(
+            self.table.verticalHeader().defaultSectionSize()
+        )
+
     def show_tab(self, index):
+        if index == 3 and self.tab != 3:
+            self.summary.start(self.day)
         self.tab = index
         self.refresh()
 
@@ -331,6 +345,12 @@ class Window(Base):
         for i, b in enumerate(self.tabs):
             b.setChecked(i == self.tab)
         self.week.setVisible(self.tab == 0)
+        self.main_panel.setVisible(self.tab != 3)
+        self.stats_widget.setVisible(self.tab != 3)
+        self.summary.widget.setVisible(self.tab == 3)
+        if self.tab == 3:
+            self.summary.refresh()
+            return
         if self.tab == 0:
             counts = Counter(l["day"] for l in lessons if l["status"] != "cancelled")
             monday = self.day - timedelta(days=self.day.weekday())
@@ -351,7 +371,10 @@ class Window(Base):
             first = ("Учеников", str(len(self.students)))
         metrics = [
             first,
-            ("Внесено", money(sum(l["paid"] for l in lessons))),
+            (
+                "За эти уроки" if self.tab == 0 else "Внесено",
+                money(sum(l["paid"] for l in lessons)),
+            ),
             ("К оплате", money(sum(l["due"] for l in lessons))),
         ]
         for (title, value), (caption, number) in zip(self.stats, metrics):
@@ -446,12 +469,12 @@ class Window(Base):
                 self.primary.show()
         self.hint.setText(text if self.rows else "")
 
-    def date_dialog(self):
+    def date_dialog(self, initial=None, on_select=None):
         return Editor(
             self,
             "Выберите дату",
-            [("day", "Дата", self.day)],
-            lambda day: self.choose(parse_day(day)),
+            [("day", "Дата", initial or self.day)],
+            lambda day: (on_select or self.choose)(parse_day(day)),
         )
 
     def student(self):
@@ -491,6 +514,7 @@ class Window(Base):
                 ("start", "Начало, ЧЧ:ММ", self.options["start"]),
                 ("duration", "Длительность, мин", self.options["duration"]),
                 ("fee", "Стоимость, ₽", students[0]["fee"]),
+                ("weeks", "Сколько недель подряд, включая первую (1–52)", "1"),
             ],
             save,
         )
@@ -500,17 +524,43 @@ class Window(Base):
         )
         if selected:
             combo.setCurrentIndex(students.index(selected))
+        repeat = editor.inputs["weeks"]
+        info = label("", "muted")
+        info.setWordWrap(True)
+        editor.layout().insertWidget(editor.layout().count() - 2, info)
+
+        def preview():
+            n = repeat.text().strip()
+            if not n.isdecimal() or len(n) > 2 or not 1 <= int(n) <= 52:
+                info.setText("Укажите целое число от 1 до 52.")
+                return
+            first = editor.inputs["day"].date().toPython()
+            last = first + timedelta(weeks=int(n) - 1)
+            fee = editor.inputs["fee"].text().strip()
+            cost = "  ·  " + money(int(fee) * int(n)) if fee.isdecimal() and len(fee) <= 7 else ""
+            info.setText(
+                ("Разовое занятие" if int(n) == 1 else f"Еженедельно по {last:%d.%m.%Y}") + cost
+            )
+
+        repeat.setMaxLength(2)
+        repeat.textChanged.connect(preview)
+        editor.inputs["day"].dateChanged.connect(preview)
+        editor.inputs["fee"].textChanged.connect(preview)
+        preview()
         return editor
 
     def payment(self, item):
-        def save(amount):
-            self.desk.pay(item["id"], amount)
+        def save(amount, paid_on):
+            self.desk.pay(item["id"], amount, paid_on)
             self.refresh()
 
         return Editor(
             self,
             "Оплата занятия",
-            [("amount", f"{item['name']} · к оплате {money(item['due'])}", item["due"])],
+            [
+                ("amount", f"{item['name']} · к оплате {money(item['due'])}", item["due"]),
+                ("paid_on", "Дата поступления", date.today()),
+            ],
             save,
         )
 
@@ -608,6 +658,27 @@ def check(app):
         win.switch()
         win.show_tab(2)
         assert len(win.students) == 1 and win.rows[0]["due"] == 600
+        win.choose(tomorrow)
+        win.tabs[3].click()
+        app.processEvents()
+        panel = win.summary
+        assert panel.data.totals.due == 600
+        for period in ("month", "year", "week"):
+            panel.periods[period].click()
+            assert panel.data.totals.earned == 1000
+        from tutorcrm.workbook import export
+        from openpyxl import load_workbook
+
+        dest = Path(tmp) / "Итоги.xlsx"
+        export(panel.data, dest)
+        book = load_workbook(dest)
+        assert book["По ученикам"]["F5"].value == 600
+        book.close()
+        panel.go(date.today())
+        panel.show_detail(2)
+        assert panel.data.totals.received == 400
+        panel.jump(panel.table.model().index(0, 0))
+        assert win.tab == 0 and win.selected()["due"] == 600
         win.close()
 
 

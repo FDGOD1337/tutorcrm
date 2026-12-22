@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS by_lesson ON payments(lesson_id);
+CREATE TABLE IF NOT EXISTS payment_dates (
+    payment_id INTEGER PRIMARY KEY REFERENCES payments(id) ON DELETE CASCADE,
+    paid_on TEXT NOT NULL
+);
 """
 
 

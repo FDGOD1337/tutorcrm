@@ -1,6 +1,6 @@
 """Local operations used by the desktop application. No HTTP or event loop."""
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import storage
@@ -60,18 +60,24 @@ class Desk:
         with storage.connection(self.path, write=True) as db:
             return storage.add_student(db, name, subject, number(fee, "Стоимость"))
 
-    def lesson(self, student_id, day, start, duration, fee):
-        date = parse_day(day)
+    def lesson(self, student_id, day, start, duration, fee, weeks=1):
+        first = parse_day(day)
+        count = number(weeks, "Количество недель", 1, 52)
+        if (first + timedelta(weeks=count - 1)).year > 2100:
+            raise ValueError("Последняя дата выходит за пределы 2100 года.")
+        start = minutes(start)
+        duration = number(duration, "Длительность", 15, 240)
+        fee = number(fee, "Стоимость")
         with storage.connection(self.path, write=True) as db:
-            storage.schedule(
-                db,
-                student_id,
-                date.isoformat(),
-                minutes(start),
-                number(duration, "Длительность", 15, 240),
-                number(fee, "Стоимость"),
-            )
-        return date
+            for index in range(count):
+                target = first + timedelta(weeks=index)
+                try:
+                    storage.schedule(db, student_id, target.isoformat(), start, duration, fee)
+                except storage.Conflict as exc:
+                    raise storage.Conflict(
+                        f"{target:%d.%m.%Y} · {exc}. Занятия не добавлены."
+                    ) from exc
+        return first
 
     def finish(self, lesson_id, status):
         if status not in ("done", "cancelled"):
@@ -79,9 +85,15 @@ class Desk:
         with storage.connection(self.path, write=True) as db:
             storage.finish(db, lesson_id, status)
 
-    def pay(self, lesson_id, amount):
+    def pay(self, lesson_id, amount, paid_on=None):
+        day = parse_day(paid_on) if paid_on is not None else date.today()
+        if day > date.today():
+            raise ValueError("Дата поступления не может быть в будущем.")
         with storage.connection(self.path, write=True) as db:
-            storage.pay(db, lesson_id, number(amount, "Сумма"))
+            key = storage.pay(db, lesson_id, number(amount, "Сумма"))
+            db.execute(
+                "INSERT INTO payment_dates(payment_id,paid_on) VALUES(?,?)", (key, day.isoformat())
+            )
 
     def move(self, lesson, day):
         """Move a planned lesson and recheck availability under the same write lock."""
