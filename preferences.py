@@ -245,6 +245,12 @@ class Preferences(Form):
             specific.addWidget(
                 button("Сохранить копию базы…", lambda: owner.backup_dialog(self), "subtle")
             )
+            if not owner.desk.demo:
+                specific.addWidget(
+                    button("Восстановить из копии…", lambda: owner.restore_dialog(self), "subtle")
+                )
+            else:
+                self.note(specific, "Восстановление доступно в рабочей базе.")
         specific.addStretch()
 
         for i, text in enumerate(owner.instructions, 1):

@@ -20,7 +20,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from tutorcrm.desk import Desk, parse_day
+from tutorcrm.desk import Desk, parse_day, price
+from month_ui import Month, swatch
+from actions_ui import ContextActions, bind_rows
 from report_ui import Summary
 from scaling import dimensions, Form
 from ui import Base, Grid, box, button, label, launch, open_path
@@ -160,16 +162,23 @@ class DayButton(QPushButton):
             self.owner.move_lesson(lesson, self.day)
 
 
-class Window(Base):
+class Window(ContextActions, Base):
     preset_title, preset_icon = "Занятия", "calendar"
     preset_items = [
-        ("fee", "Цена для нового ученика, ₽", "1000"),
+        ("fee", "Ставка нового ученика, ₽", "1000"),
         ("duration", "Длительность, мин", "60"),
         ("start", "Начало, ЧЧ:ММ", "15:00"),
     ]
     preset_hint = "Значения подставляются в новые формы. Стоимость занятий существующих учеников не изменится."
     instructions = [
-        "Для серии уроков укажите число недель. Перенос и отмена затронут только выбранный урок.",
+        "Правый клик по записи открывает действия. Delete — удаление с подтверждением. "
+        "Последнее удаление можно отменить до закрытия или переключения базы.",
+        "«Месяц» показывает занятия по цветам учеников. Выберите дату для перехода к урокам.",
+        "Укажите цену за час или за занятие в карточке. Почасовая цена зависит от длительности.",
+        "Выберите урок и нажмите «Изменить». Для разовой цены введите сумму вручную.",
+        "Для серии укажите число недель. Перенос и отмена затрагивают один урок.",
+        "Для исправления выберите проведённый урок и откройте «Платежи».",
+        "В рабочей базе копия и восстановление находятся в настройках занятий.",
         "Отметьте занятие проведённым и внесите сумму и дату платежа. Допускается частичная оплата.",
         "«Итоги» показывают начисления по дате урока и поступления по дате платежа. Копия базы — в настройках занятий.",
     ]
@@ -235,15 +244,19 @@ class Window(Base):
 
         nav, row = box(True, gap=6)
         self.tabs = []
-        for i, title in enumerate(("Расписание", "Ученики", "К оплате", "Итоги")):
+        for i, title in enumerate(("Расписание", "Ученики", "К оплате", "Итоги", "Месяц")):
             b = button(title, lambda i=i: self.show_tab(i), "tab")
             b.setCheckable(True)
             self.tabs.append(b)
-            row.addWidget(b)
+            row.insertWidget(1 if i == 4 else row.count(), b)
         row.addStretch()
         row.addWidget(button("Ученик", lambda: self.student().exec(), symbol="plus"))
         row.addWidget(button("Занятие", self.new_lesson, "primary", "plus"))
         self.body.addWidget(nav)
+        self.restore_action = button("Отменить последнее удаление", self.undo_deletion, "subtle")
+        self.body.addWidget(self.restore_action)
+        self.month = Month(self)
+        self.body.addWidget(self.month.widget, 1)
 
         self.week, calendar = box(kind="card", margin=15, gap=12)
         tools, line = box(True, gap=7)
@@ -293,9 +306,21 @@ class Window(Base):
         self.title = label("", "heading")
         row.addWidget(self.title)
         row.addStretch()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Поиск по имени или предмету")
+        self.search.setAccessibleName(self.search.placeholderText())
+        self.search.setClearButtonEnabled(True)
+        dimensions(self.search, width=280, height=36)
+        self.search.textChanged.connect(self.filter_students)
+        self.archive_filter = button("Архив", self.toggle_archive, "tab")
+        self.archive_filter.setCheckable(True)
+        row.addWidget(self.archive_filter)
+        row.addWidget(self.search)
         row.addWidget(button("Обновить", self.refresh, symbol="reload"))
         layout.addWidget(title_bar)
         self.table = Schedule(self)
+        bind_rows(self.table, self.row_commands, self.delete_selected)
+        self.table.doubleClicked.connect(self.double_click)
         layout.addWidget(self.table, 1)
         self.empty = label("", "muted")
         self.empty.setAlignment(Qt.AlignCenter)
@@ -304,9 +329,20 @@ class Window(Base):
         self.hint = label("", "muted")
         self.hint.setWordWrap(True)
         row.addWidget(self.hint, 1)
-        self.reschedule = button("Перенести", self.reschedule_dialog, symbol="calendar")
+        self.remove_button = button("Удалить", self.delete_selected, "danger")
+        self.remove_button.setToolTip("Удалить выбранную запись (Delete)")
+        row.addWidget(self.remove_button)
+        self.archive_action = button("В архив", self.archive_student)
+        row.addWidget(self.archive_action)
+        self.reschedule = button("Изменить", self.edit_lesson, symbol="calendar")
         self.cancel = button("Отменить урок", lambda: self.finish("cancelled"))
         self.primary = button("", self.act, "primary")
+        self.history = button("История", self.show_history)
+        self.edit = button("Изменить", self.edit_student)
+        self.receipts = button("Платежи", self.show_payments)
+        self.undo = button("Вернуть в план", self.reopen)
+        for action in (self.history, self.edit, self.receipts, self.undo):
+            row.addWidget(action)
         row.addWidget(self.reschedule)
         row.addWidget(self.cancel)
         row.addWidget(self.primary)
@@ -339,20 +375,33 @@ class Window(Base):
 
     def switch(self):
         self.desk.activate(not self.desk.demo)
+        self.archive_filter.setChecked(False)
+        self.clear_search()
         self.choose(date.today())
 
     def refresh(self):
         data = self.desk.read()
         self.students = data["students"]
+        self.lessons = data["lessons"]
         lessons = data["lessons"]
         self.mode.setText("Деморежим" if self.desk.demo else "Рабочая база")
         self.switch_button.setText("В рабочую базу" if self.desk.demo else "В деморежим")
         for i, b in enumerate(self.tabs):
             b.setChecked(i == self.tab)
+        self.restore_action.setVisible(self.desk.last_deleted is not None)
+        if self.desk.last_deleted:
+            kind = {"student": "ученика", "lesson": "занятия", "payment": "платежа"}[self.desk.last_deleted[0]]
+            self.restore_action.setText("Отменить последнее удаление " + kind)
+        self.archive_filter.setVisible(self.tab == 1)
+        self.search.setVisible(self.tab == 1)
         self.week.setVisible(self.tab == 0)
-        self.main_panel.setVisible(self.tab != 3)
-        self.stats_widget.setVisible(self.tab != 3)
+        self.main_panel.setVisible(self.tab not in (3, 4))
+        self.stats_widget.setVisible(self.tab not in (3, 4))
+        self.month.widget.setVisible(self.tab == 4)
         self.summary.widget.setVisible(self.tab == 3)
+        if self.tab == 4:
+            self.month.populate()
+            return
         if self.tab == 3:
             self.summary.refresh()
             return
@@ -377,7 +426,7 @@ class Window(Base):
         metrics = [
             first,
             (
-                "За эти уроки" if self.tab == 0 else "Внесено",
+                "Оплачено за уроки" if self.tab == 0 else "Внесено",
                 money(sum(l["paid"] for l in lessons)),
             ),
             ("К оплате", money(sum(l["due"] for l in lessons))),
@@ -388,61 +437,100 @@ class Window(Base):
         self.title.setText(
             [f"Занятия · {day_title(self.day)}", "Все ученики", "Занятия с долгом"][self.tab]
         )
-        values = []
         if self.tab == 1:
-            self.rows = self.students
-            debts = Counter()
-            for lesson in lessons:
-                debts[lesson["student_id"]] += lesson["due"]
-            for s in self.students:
-                due = debts[s["id"]]
-                values.append(
-                    [
-                        s["name"],
-                        s["subject"],
-                        money(s["fee"]),
-                        money(due),
-                        ("Есть долг", "warn") if due else ("Нет долга", "ok"),
-                    ]
-                )
-            self.table.fill(
-                ["Ученик", "Предмет", "За занятие", "К оплате", "Статус"],
-                values,
-                [0, 0, 130, 130, 140],
-                (2, 3),
-            )
-        else:
-            self.rows = [l for l in lessons if self.tab == 0 or l["due"]]
-            heads = ["Время", "Ученик", "Предмет", "Статус", "Стоимость", "Внесено", "Остаток"]
-            widths = [123, 0, 0, 133, 115, 106, 106]
-            if self.tab == 2:
-                heads.insert(0, "Дата")
-                widths.insert(0, 104)
-            for l in self.rows:
-                title = {
-                    "planned": ("В планах", "info"),
-                    "cancelled": ("Отменено", "neutral"),
-                    "done": ("К оплате", "warn") if l["due"] else ("Оплачено", "ok"),
-                }[l["status"]]
-                start = l["start"]
-                row = [
-                    f"{clock(start)} – {clock(start+l['duration'])}",
-                    l["name"],
-                    l["subject"],
-                    title,
-                    money(l["fee"]),
-                    money(l["paid"]) if l["paid"] else "—",
-                    money(l["due"]) if l["due"] else "—",
+            self.filter_students()
+            return
+        self.rows = [l for l in lessons if self.tab == 0 or l["due"]]
+        self.fill_lessons()
+        self.finish_table()
+
+    def toggle_archive(self):
+        self.clear_search()
+        self.filter_students()
+
+    def clear_search(self):
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
+
+    def filter_students(self):
+        if self.tab != 1:
+            return
+        query = self.search.text().strip().casefold()
+        archived = self.archive_filter.isChecked()
+        self.rows = [s for s in self.students if bool(s["archived"]) == archived
+                     and query in (s["name"] + " " + s["subject"]).casefold()]
+        values = []
+        debts = Counter()
+        paid = Counter()
+        for lesson in self.lessons:
+            debts[lesson["student_id"]] += lesson["due"]
+            paid[lesson["student_id"]] += lesson["paid"]
+        self.title.setText("Архив учеников" if archived else ("Результаты поиска" if query else "Ученики"))
+        self.stats[0][1].setText(str(len(self.rows)))
+        self.stats[1][1].setText(money(sum(paid[s["id"]] for s in self.rows)))
+        self.stats[2][1].setText(money(sum(debts[s["id"]] for s in self.rows)))
+        for s in self.rows:
+            due = debts[s["id"]]
+            values.append(
+                [
+                    s["name"],
+                    s["subject"],
+                    money(s["fee"]) + (" / ч" if s["hourly"] else ""),
+                    money(due),
+                    ("Есть долг", "warn") if due else ("Нет долга", "ok"),
                 ]
-                if self.tab == 2:
-                    row.insert(0, date.fromisoformat(l["day"]).strftime(DATE))
-                values.append(row)
-            self.table.fill(heads, values, widths, range(len(heads) - 3, len(heads)))
+            )
+        self.table.fill(
+            ["Ученик", "Предмет", "Ставка", "К оплате", "Статус"],
+            values,
+            [0, 0, 130, 130, 140],
+            (2, 3),
+        )
+        self.finish_table()
+
+    def fill_lessons(self):
+        values = []
+        heads = ["Время", "Ученик", "Предмет", "Статус", "Стоимость", "Внесено", "Остаток"]
+        widths = [123, 0, 0, 133, 115, 106, 106]
+        if self.tab == 2:
+            heads.insert(0, "Дата")
+            widths.insert(0, 104)
+        for l in self.rows:
+            title = {
+                "planned": ("В планах", "info"),
+                "cancelled": ("Отменено", "neutral"),
+                "done": ("К оплате", "warn") if l["due"] else ("Оплачено", "ok"),
+            }[l["status"]]
+            start = l["start"]
+            row = [
+                f"{clock(start)} – {clock(start+l['duration'])}",
+                l["name"],
+                l["subject"],
+                title,
+                money(l["fee"]),
+                money(l["paid"]) if l["paid"] else "—",
+                money(l["due"]) if l["due"] else "—",
+            ]
+            if self.tab == 2:
+                row.insert(0, date.fromisoformat(l["day"]).strftime(DATE))
+            values.append(row)
+        self.table.fill(heads, values, widths, range(len(heads) - 3, len(heads)))
+
+    def finish_table(self):
+        values = self.rows
         self.table.setVisible(bool(values))
         self.empty.setVisible(not values)
         self.empty.setText(
             ["На этот день занятий нет", "Добавьте первого ученика", "Задолженностей нет"][self.tab]
         )
+        if self.tab == 1 and not values:
+            if self.search.text().strip():
+                self.empty.setText("Совпадений нет. Измените запрос или очистите поиск.")
+            elif self.archive_filter.isChecked():
+                self.empty.setText("В архиве нет учеников.")
+            elif self.students:
+                self.empty.setText("Все ученики в архиве. Откройте архив или добавьте ученика.")
         self.table.selectionModel().selectionChanged.connect(self.selection)
         self.selection()
 
@@ -451,20 +539,29 @@ class Window(Base):
         return self.rows[rows[0].row()] if rows else None
 
     def selection(self):
+        if self.tab not in (0, 1, 2):
+            return
         item = self.selected()
-        self.reschedule.hide()
+        self.remove_button.setVisible(bool(item and (self.tab == 1 or not item["paid"])))
+        self.archive_action.setVisible(bool(item and self.tab == 1))
+        if item and self.tab == 1:
+            self.archive_action.setText("Вернуть из архива" if item["archived"] else "В архив")
+        self.history.setVisible(bool(item and self.tab == 1))
+        self.edit.setVisible(bool(item and self.tab == 1))
+        self.receipts.setVisible(bool(item and self.tab in (0, 2) and item["paid"]))
+        self.undo.setVisible(bool(item and self.tab == 0 and item["status"] != "planned" and not item["paid"]))
+        self.reschedule.setVisible(bool(item and self.tab == 0 and item["status"] != "cancelled"))
         self.cancel.hide()
         self.primary.hide()
-        text = "Выберите строку для действий."
+        text = "Правый клик по строке открывает действия."
         if self.tab == 0:
-            text = "Выберите урок для действий или перетащите запланированный урок на другой день."
+            text = "Правый клик — действия с уроком. Двойной щелчок — изменение. Запланированный урок можно перетащить."
         if item:
             text = item["name"] + " · " + item["subject"]
             action = None
             if self.tab == 1:
-                action = "Назначить урок"
+                action = None if item["archived"] else "Назначить урок"
             elif item["status"] == "planned":
-                self.reschedule.show()
                 self.cancel.show()
                 action = "Проведено"
             elif item["due"]:
@@ -482,81 +579,170 @@ class Window(Base):
             lambda day: (on_select or self.choose)(parse_day(day)),
         )
 
-    def student(self):
-        def save(**fields):
-            self.desk.student(**fields)
-            self.show_tab(1)
-
-        return Editor(
-            self,
-            "Новый ученик",
-            [
-                ("name", "Имя", ""),
-                ("subject", "Предмет", ""),
-                ("fee", "Стоимость занятия, ₽", self.options["fee"]),
-            ],
-            save,
-        )
-
-    def new_lesson(self):
-        if not self.students:
-            if self.student().exec() != QDialog.Accepted:
+    def select_id(self, key):
+        if self.tab not in (0, 1, 2):
+            return
+        for i, row in enumerate(self.rows):
+            if row["id"] == key:
+                self.table.selectRow(i)
+                self.table.scrollTo(self.table.model().index(i, 0))
                 return
-        self.lesson().exec()
 
-    def lesson(self, selected=None):
-        students = self.students
+    def edit_student(self):
+        self.student(self.selected()).exec()
 
-        def save(student, **fields):
-            self.choose(self.desk.lesson(students[student]["id"], **fields))
+    def student(self, original=None):
+        def save(billing, color, **fields):
+            hue = hues[color]
+            if original and hue is None:
+                hue = (original["id"] * 137 + 77) % 360
+            key = self.desk.student(**fields, original=original, hourly=billing == 0, hue=hue)
+            self.clear_search()
+            self.archive_filter.setChecked(bool(original and original["archived"]))
+            self.show_tab(1)
+            self.select_id(key)
 
+        modes = ["За час", "За занятие"]
+        hues = [None] + [215, 156, 347, 28, 267, 185, 56, 320, 94, 4, 236, 126]
+        names = ["Автоматически", "Синий", "Изумрудный", "Розовый", "Оранжевый",
+                 "Фиолетовый", "Бирюзовый", "Жёлтый", "Малиновый", "Зелёный",
+                 "Красный", "Индиго", "Мятный"]
         editor = Editor(
             self,
-            "Новое занятие",
+            "Карточка ученика" if original else "Новый ученик",
             [
-                ("student", "Ученик", [s["name"] for s in students]),
-                ("day", "Дата", self.day),
-                ("start", "Начало, ЧЧ:ММ", self.options["start"]),
-                ("duration", "Длительность, мин", self.options["duration"]),
-                ("fee", "Стоимость, ₽", students[0]["fee"]),
-                ("weeks", "Сколько недель подряд, включая первую (1–52)", "1"),
+                ("name", "Имя", original["name"] if original else ""),
+                ("subject", "Предмет", original["subject"] if original else ""),
+                ("billing", "Расчёт стоимости", modes),
+                ("fee", "Ставка для новых занятий, ₽", original["fee"] if original else self.options["fee"]),
+                ("color", "Цвет в календаре", names),
             ],
             save,
         )
+
+        colors = editor.inputs["color"]
+        for i, hue in enumerate(hues[1:], 1):
+            colors.setItemIcon(i, swatch(hue))
+        if original:
+            editor.inputs["billing"].setCurrentIndex(0 if original["hourly"] else 1)
+            colors.setCurrentIndex(hues.index(original["hue"]) if original["hue"] in hues else 0)
+            colors.setItemIcon(0, swatch((original["id"] * 137 + 77) % 360))
+        return editor
+
+    def new_lesson(self):
+        if not any(not s["archived"] for s in self.students):
+            if self.student().exec() != QDialog.Accepted:
+                return
+        selected = self.selected() if self.tab == 1 else None
+        self.lesson(selected if selected and not selected["archived"] else None).exec()
+
+    def edit_lesson(self):
+        item = self.selected()
+        if item and self.tab == 0 and item["status"] != "cancelled":
+            self.lesson(original=item).exec()
+
+    def lesson(self, selected=None, original=None):
+        students = [s for s in self.students if not s["archived"]
+                    or (original and original["student_id"] == s["id"])]
+
+        def save(student, **fields):
+            key = students[student]["id"]
+            rate = current_rate() if not manual else None
+            if original:
+                self.choose(self.desk.edit_lesson(original, key, hourly_rate=rate, **fields))
+                self.select_id(original["id"])
+            else:
+                self.choose(self.desk.lesson(key, hourly_rate=rate, **fields))
+
+        fields = [
+            ("student", "Ученик", [s["name"] for s in students]),
+            ("day", "Дата", date.fromisoformat(original["day"]) if original else self.day),
+            ("start", "Начало, ЧЧ:ММ", clock(original["start"]) if original else self.options["start"]),
+            ("duration", "Длительность, мин", original["duration"] if original else self.options["duration"]),
+            ("fee", "Стоимость занятия, ₽", original["fee"] if original else ""),
+        ]
+        if not original:
+            fields.append(("weeks", "Сколько недель подряд, включая первую (1–52)", "1"))
+        editor = Editor(self, "Изменить занятие" if original else "Новое занятие", fields, save)
         combo = editor.inputs["student"]
-        combo.currentIndexChanged.connect(
-            lambda i: editor.inputs["fee"].setText(str(students[i]["fee"]))
-        )
-        if selected:
+        if original:
+            combo.setCurrentIndex(next(i for i,s in enumerate(students) if s["id"] == original["student_id"]))
+            combo.setEnabled(not original["paid"])
+        elif selected:
             combo.setCurrentIndex(students.index(selected))
-        repeat = editor.inputs["weeks"]
+        repeat = editor.inputs.get("weeks")
+        amount = editor.inputs["fee"]
+        length = editor.inputs["duration"]
         info = label("", "muted")
         info.setWordWrap(True)
         editor.form.insertWidget(editor.form.count() - 2, info)
+        manual = False
+        use_current = False
+
+        def existing():
+            return original and students[combo.currentIndex()]["id"] == original["student_id"] and not use_current
+
+        def current_rate():
+            if existing():
+                return original["hourly_rate"]
+            s = students[combo.currentIndex()]
+            return s["fee"] if s["hourly"] else None
 
         def preview():
-            n = repeat.text().strip()
+            rate = current_rate()
+            if not manual:
+                try:
+                    value = price(rate, length.text()) if rate else (
+                        original["fee"] if existing() else students[combo.currentIndex()]["fee"]
+                    )
+                except ValueError:
+                    amount.clear()
+                    info.setText("Введите длительность от 15 до 240 минут.")
+                    return
+                amount.setText(str(value))
+            n = repeat.text().strip() if repeat else "1"
             if not n.isdecimal() or len(n) > 2 or not 1 <= int(n) <= 52:
                 info.setText("Укажите целое число от 1 до 52.")
                 return
             first = editor.inputs["day"].date().toPython()
             last = first + timedelta(weeks=int(n) - 1)
-            fee = editor.inputs["fee"].text().strip()
-            cost = "  ·  " + money(int(fee) * int(n)) if fee.isdecimal() and len(fee) <= 7 else ""
-            info.setText(
-                ("Разовое занятие" if int(n) == 1 else f"Еженедельно по {last:%d.%m.%Y}") + cost
-            )
+            fee = amount.text().strip()
+            basis = "Своя цена" if manual else (money(rate) + " / ч" if rate else "Цена за занятие")
+            cost = money(int(fee) * int(n)) if fee.isdecimal() and len(fee) <= 7 else "Проверьте цену"
+            series = f"  ·  по {last:%d.%m.%Y}" if int(n) > 1 else ""
+            info.setText(f"{basis}{series}  ·  Всего {cost}")
 
-        repeat.setMaxLength(2)
-        repeat.textChanged.connect(preview)
+        def set_manual():
+            nonlocal manual
+            manual = True
+            preview()
+
+        def recalculate():
+            nonlocal manual, use_current
+            manual = False
+            use_current = True
+            preview()
+
+        def student_changed():
+            nonlocal manual, use_current
+            manual = use_current = False
+            preview()
+
+        reset = button("Рассчитать по текущей ставке", recalculate, "subtle")
+        editor.form.insertWidget(editor.form.count() - 2, reset)
+        combo.currentIndexChanged.connect(student_changed)
+        if repeat:
+            repeat.setMaxLength(2)
+            repeat.textChanged.connect(preview)
         editor.inputs["day"].dateChanged.connect(preview)
-        editor.inputs["fee"].textChanged.connect(preview)
+        amount.textEdited.connect(set_manual)
+        length.textChanged.connect(preview)
         preview()
         return editor
 
     def payment(self, item):
         def save(amount, paid_on):
-            self.desk.pay(item["id"], amount, paid_on)
+            self.desk.pay(item["id"], amount, paid_on, original=item)
             self.refresh()
 
         return Editor(
@@ -569,6 +755,72 @@ class Window(Base):
             save,
         )
 
+    def reopen(self, item=None):
+        item = item or self.selected()
+        if item and self.confirm(
+            f"Вернуть занятие в план?\n{item['name']} · {clock(item['start'])}\n"
+            "Начисление за проведённый урок будет снято."
+        ):
+            try:
+                self.desk.reopen(item)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Нельзя вернуть занятие", str(exc))
+            self.refresh()
+            if self.tab == 0:
+                self.select_id(item["id"])
+
+    def show_history(self):
+        self.history_dialog(self.selected()).exec()
+
+    def history_dialog(self, student):
+        from records_ui import History
+
+        lessons = [x for x in reversed(self.lessons) if x["student_id"] == student["id"]]
+        return History(self, student, lessons)
+
+    def show_payments(self, item=None):
+        from records_ui import Payments
+
+        Payments(self, item or self.selected()).exec()
+
+    def correction(self, item):
+        def save(amount, paid_on):
+            self.desk.correct_payment(item, amount, paid_on)
+
+        return Editor(self, "Исправить платёж", [
+            ("amount", "Сумма, ₽", item["amount"]),
+            ("paid_on", "Дата поступления", date.fromisoformat(item["paid_on"])),
+        ], save)
+
+    def restore_dialog(self, parent):
+        from PySide6.QtWidgets import QFileDialog
+
+        source = QFileDialog.getOpenFileName(
+            parent, "Восстановить рабочую базу", "", "Копия TutorCRM (*.sqlite3)"
+        )[0]
+        if not source:
+            return
+        answer = QMessageBox.question(
+            parent, "Заменить рабочие данные?",
+            f"Выбрана копия {Path(source).name}.\n\nВсе ученики, занятия и платежи рабочей базы "
+            "будут заменены. Текущая база сохранится в отдельной копии. "
+            "Закройте другие окна TutorCRM. Продолжить?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            backup = self.desk.restore(source)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            QMessageBox.warning(parent, "Восстановление не выполнено",
+                                f"Проверьте файл копии и доступ к папке.\n{exc}")
+            return
+        self.clear_search()
+        self.archive_filter.setChecked(False)
+        self.choose(date.today())
+        QMessageBox.information(parent, "Рабочая база восстановлена",
+                                f"Предыдущие данные сохранены в файле\n{backup}")
+
     def confirm(self, text):
         return (
             QMessageBox.question(
@@ -577,22 +829,6 @@ class Window(Base):
             == QMessageBox.Yes
         )
 
-    def reschedule_dialog(self):
-        item = self.selected()
-        if not item or self.tab != 0 or item["status"] != "planned":
-            return
-
-        def save(day):
-            self.desk.move(item, day)
-            self.choose(parse_day(day))
-
-        Editor(
-            self,
-            "Перенести занятие",
-            [("day", item["name"] + " · " + clock(item["start"]), self.day)],
-            save,
-        ).exec()
-
     def move_lesson(self, item, day):
         if self.confirm(
             f"Перенести урок на {day:%d.%m.%Y}?\n{item['name']} · {clock(item['start'])}"
@@ -600,12 +836,16 @@ class Window(Base):
             self.desk.move(item, day.strftime(DATE))
             self.choose(day)
 
-    def finish(self, status):
-        item = self.selected()
-        if item and self.tab == 0 and item["status"] == "planned":
+    def finish(self, status, item=None):
+        item = item or self.selected()
+        if item and item["status"] == "planned":
             prompt = "Отметить урок проведённым?" if status == "done" else "Отменить занятие?"
             if self.confirm(f"{prompt}\n{item['name']} · {clock(item['start'])}"):
-                self.desk.finish(item["id"], status)
+                try:
+                    self.desk.finish(item["id"], status, original=item)
+                except ValueError as exc:
+                    QMessageBox.warning(self, "Статус не изменён", str(exc))
+                    return
                 self.refresh()
 
     def act(self):
@@ -689,6 +929,74 @@ def check(app):
         assert panel.data.totals.received == 400
         panel.jump(panel.table.model().index(0, 0))
         assert win.tab == 0 and win.selected()["due"] == 600
+        from records_ui import Payments
+
+        popup = Payments(win, win.selected())
+        popup.show()
+        app.processEvents()
+        popup.table.clearSelection()
+        assert popup.current() is None and not popup.actions.itemAt(2).widget().isEnabled()
+        popup.table.selectRow(0)
+        correction = win.correction(popup.current())
+        correction.inputs["amount"].setText("700")
+        correction.submit()
+        assert correction.result() == QDialog.Accepted
+        popup.changed()
+        assert win.selected()["due"] == 300
+        popup.reject()
+        win.show_tab(1)
+        win.search.setText("ФИЗ")
+        win.table.selectRow(0)
+        history = win.history_dialog(win.selected())
+        history.show()
+        app.processEvents()
+        assert not history.grab().isNull()
+        history.jump()
+        assert win.selected()["paid"] == 700
+        editor = win.student()
+        editor.inputs["name"].setText("Яна")
+        editor.inputs["subject"].setText("Химия")
+        editor.inputs["fee"].setText("1800")
+        editor.submit()
+        assert win.selected()["name"] == "Яна"
+        lesson = win.lesson(win.selected())
+        assert lesson.inputs["student"].currentText() == "Яна"
+        assert lesson.inputs["fee"].text() == "1800"
+        lesson.inputs["duration"].setText("90")
+        assert lesson.inputs["fee"].text() == "2700"
+        lesson.inputs["start"].setText("09:00")
+        lesson.submit()
+        assert lesson.result() == QDialog.Accepted
+        item = next(x for x in win.rows if x["name"] == "Яна")
+        win.select_id(item["id"])
+        edit = win.lesson(original=item)
+        edit.inputs["duration"].setText("45")
+        edit.submit()
+        assert win.selected()["id"] == item["id"] and win.selected()["fee"] == 1350
+        win.show_tab(4)
+        app.processEvents()
+        assert not win.month.widget.grab().isNull()
+        assert len(win.month.entries[tomorrow]) == 2
+        win.month.open_day(win.month.grid.currentIndex())
+        assert win.tab == 0 and win.day == tomorrow
+        win.select_id(item["id"])
+        assert win.remove_button.isVisible()
+        win.remove_button.click()
+        assert all(row["id"] != item["id"] for row in win.rows)
+        win.restore_action.click()
+        assert win.selected()["id"] == item["id"] and win.selected()["fee"] == 1350
+        win.show_tab(1)
+        win.table.selectRow(0)
+        win.archive_action.click()
+        assert len(win.rows) == 1
+        win.archive_filter.click()
+        assert len(win.rows) == 1 and win.rows[0]["archived"]
+        backup = Path(tmp) / "Копия.sqlite3"
+        win.desk.backup(backup)
+        saved = win.desk.read()
+        win.desk.student("Лев", "Геометрия", 900)
+        previous = win.desk.restore(backup)
+        assert previous.exists() and Desk(tmp).read() == saved
         win.close()
 
 

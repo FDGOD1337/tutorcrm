@@ -72,7 +72,7 @@ def report(path, anchor, period, student_id=None, *, today=None):
         # Legacy payments only have SQLite's UTC creation timestamp.
         rows = db.execute(
             """
-          SELECT p.id,p.lesson_id,p.amount,l.student_id,s.name,l.day,l.start,
+          SELECT p.id,p.lesson_id,p.amount,p.created_at,l.student_id,s.name,l.day,l.start,
             COALESCE(d.paid_on,date(p.created_at,'localtime')) AS received
           FROM payments p
           JOIN lessons l ON l.id=p.lesson_id JOIN students s ON s.id=l.student_id

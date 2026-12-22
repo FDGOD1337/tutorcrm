@@ -1,4 +1,8 @@
 .venv/
+build/
+dist/
+TutorCRM.spec
+self-test-error.txt
 __pycache__/
 *.py[cod]
 *.sqlite*

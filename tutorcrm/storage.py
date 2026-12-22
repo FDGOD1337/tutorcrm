@@ -33,6 +33,18 @@ CREATE TABLE IF NOT EXISTS payment_dates (
     payment_id INTEGER PRIMARY KEY REFERENCES payments(id) ON DELETE CASCADE,
     paid_on TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS student_options (
+    student_id INTEGER PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,
+    hourly INTEGER NOT NULL CHECK(hourly IN (0,1)),
+    hue INTEGER NOT NULL CHECK(hue BETWEEN 0 AND 359)
+);
+CREATE TABLE IF NOT EXISTS archived_students (
+    student_id INTEGER PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS lesson_rates (
+    lesson_id INTEGER PRIMARY KEY REFERENCES lessons(id) ON DELETE CASCADE,
+    hourly_rate INTEGER NOT NULL CHECK(hourly_rate BETWEEN 1 AND 1000000)
+);
 """
 
 
@@ -78,6 +90,8 @@ def schedule(db, student_id, day, start, duration, fee=None):
     student = db.execute("SELECT fee FROM students WHERE id=?", (student_id,)).fetchone()
     if not student:
         raise Missing("Ученик не найден")
+    if db.execute("SELECT 1 FROM archived_students WHERE student_id=?", (student_id,)).fetchone():
+        raise Conflict("Сначала верните ученика из архива.")
     if start + duration > 1440:
         raise Conflict("Урок должен закончиться до конца дня")
     busy = db.execute(
@@ -118,11 +132,30 @@ def pay(db, lesson_id, amount):
     ).lastrowid
 
 
-def snapshot(db):
-    students = [dict(row) for row in db.execute("SELECT id,name,subject,fee FROM students ORDER BY name_key")]
-    lessons = [dict(row) for row in db.execute(
-        """SELECT l.*,s.name,s.subject,COALESCE(p.total,0) AS paid
+def check_lesson(db, original):
+    """Compare the displayed lesson and pupil inside the write transaction."""
+    row = db.execute(
+        """SELECT l.*, s.name, s.subject, r.hourly_rate,
+           COALESCE((SELECT SUM(amount) FROM payments WHERE lesson_id=l.id),0) AS paid
            FROM lessons l JOIN students s ON s.id=l.student_id
+           LEFT JOIN lesson_rates r ON r.lesson_id=l.id WHERE l.id=?""", (original["id"],)
+    ).fetchone()
+    if not row or any(row[k] != original[k] for k in row.keys()):
+        raise Conflict("Занятие или ученик изменились. Обновите расписание.")
+    return row
+
+
+def snapshot(db):
+    students = [dict(row) for row in db.execute(
+        """SELECT s.id,s.name,s.subject,s.fee,COALESCE(o.hourly,0) AS hourly,
+           EXISTS(SELECT 1 FROM archived_students a WHERE a.student_id=s.id) AS archived,
+           COALESCE(o.hue,(s.id*137+77)%360) AS hue FROM students s
+           LEFT JOIN student_options o ON o.student_id=s.id ORDER BY s.name_key"""
+    )]
+    lessons = [dict(row) for row in db.execute(
+        """SELECT l.*,s.name,s.subject,r.hourly_rate,COALESCE(p.total,0) AS paid
+           FROM lessons l JOIN students s ON s.id=l.student_id
+           LEFT JOIN lesson_rates r ON r.lesson_id=l.id
            LEFT JOIN (SELECT lesson_id, SUM(amount) total FROM payments GROUP BY lesson_id) p
            ON l.id=p.lesson_id ORDER BY l.day,l.start,l.id"""
     )]

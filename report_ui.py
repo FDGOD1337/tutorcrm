@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressBar
 from preferences import Choice
+from actions_ui import bind_rows
 from scaling import dimensions
 from ui import box, label, button, Grid
 from tutorcrm.periods import report, status
@@ -116,6 +117,7 @@ class Summary:
         row.addWidget(self.save)
         self.table = Grid()
         self.table.doubleClicked.connect(self.jump)
+        bind_rows(self.table, self.commands, self.delete_selected)
         col.addWidget(self.table, 1)
         self.empty = label("", "muted")
         self.empty.setAlignment(Qt.AlignCenter)
@@ -280,6 +282,37 @@ class Summary:
             ][mode]
         )
         self.hint.setText(hint if rows else "")
+
+    def receipt(self, item):
+        return dict(id=item["id"], lesson_id=item["lesson_id"], amount=item["amount"],
+                    created_at=item["created_at"], paid_on=item["received"])
+
+    def correct_payment(self, item):
+        if self.owner.correction(self.receipt(item)).exec():
+            self.owner.refresh()
+
+    def delete_selected(self):
+        rows = self.table.selectionModel().selectedRows()
+        if not rows or self.detail == 0:
+            return
+        item = self.items[rows[0].row()]
+        if self.detail == 2:
+            if self.owner.confirm(f"Удалить платёж {money(item['amount'])}?\n"
+                                  f"{item['name']} · {stamp(item['received'])}. Долг увеличится."):
+                self.owner.do_delete("payment", self.receipt(item))
+        else:
+            self.owner.delete_lesson(item)
+
+    def commands(self, index):
+        item = self.items[index.row()]
+        if self.detail == 0:
+            return [("Занятия за период", lambda: self.jump(index)),
+                    ("История ученика", lambda: self.owner.history_dialog(item[0]).exec())]
+        if self.detail == 2:
+            return [("Открыть занятие", lambda: self.jump(index)),
+                    ("Исправить платёж", lambda: self.correct_payment(item)), None,
+                    ("Удалить платёж…", self.delete_selected)]
+        return self.owner.lesson_commands(item)
 
     def jump(self, index):
         if not index.isValid():

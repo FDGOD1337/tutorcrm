@@ -137,6 +137,7 @@ def palette(dark, accents):
         soft=soft,
         ink=ink,
         tones=tones,
+        danger=tones['bad'][1],
     )
 
 
@@ -165,6 +166,12 @@ def stylesheet(c):
     QPushButton#primary:hover { background:%(hover)s; }
     QPushButton#subtle { color:%(accent)s; background:%(soft)s; border:1px solid %(soft)s; }
     QPushButton#subtle:hover { border-color:%(accent)s; }
+    QPushButton#danger { color:%(danger)s; }
+    QMenu { background:%(panel)s; color:%(fg)s; border:1px solid %(line)s; padding:5px; }
+    QMenu::item { padding:7px 20px; border-radius:5px; }
+    QMenu::item:selected { background:%(soft)s; color:%(accent)s; }
+    QMenu::item:disabled { color:%(muted)s; }
+    QMenu::separator { height:1px; background:%(line)s; margin:4px 6px; }
     QPushButton#square { padding:0; }
     QPushButton#tab { border:none; background:transparent; color:%(muted)s; }
     QPushButton#tab:hover { background:%(faint)s; }
