@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressBar
 from preferences import Choice
+from scaling import dimensions
 from ui import box, label, button, Grid
 from tutorcrm.periods import report, status
 from tutorcrm.workbook import export
@@ -46,7 +47,7 @@ class Summary:
         self.steps = []
         for step, symbol in [(-1, "left"), (1, "right")]:
             b = button("", lambda n=step: self.move(n), "square", symbol)
-            b.setFixedSize(36, 36)
+            dimensions(b, width=36, height=36)
             b.setToolTip("Предыдущий период" if step < 0 else "Следующий период")
             b.setAccessibleName(b.toolTip())
             self.steps.append(b)
@@ -60,7 +61,7 @@ class Summary:
         row.addWidget(button("Сегодня", lambda: self.go(date.today())))
         row.addStretch()
         self.person = Choice()
-        self.person.setFixedWidth(164)
+        dimensions(self.person, width=164)
         self.person.setAccessibleName("Фильтр по ученику")
         self.person.currentIndexChanged.connect(lambda: self.refresh())
         row.addWidget(self.person)
@@ -92,7 +93,7 @@ class Summary:
         col.addWidget(top)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
-        self.progress.setFixedHeight(7)
+        dimensions(self.progress, height=7)
         self.progress.setRange(0, 1000)
         self.progress.setAccessibleName("Доля проведённых занятий в прогнозе по сумме")
         col.addWidget(self.progress)
@@ -108,7 +109,7 @@ class Summary:
             row.addWidget(b)
         row.addStretch()
         b = button("", owner.refresh, "square", "reload")
-        b.setFixedSize(36, 36)
+        dimensions(b, width=36, height=36)
         b.setToolTip("Обновить (F5)")
         row.addWidget(b)
         self.save = button("В Excel", self.download, "primary", "save")

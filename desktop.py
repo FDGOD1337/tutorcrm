@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from tutorcrm.desk import Desk, parse_day
 from report_ui import Summary
+from scaling import dimensions, Form
 from ui import Base, Grid, box, button, label, launch, open_path
 
 DAYS = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
@@ -42,14 +43,13 @@ def day_title(day):
     return f"{day.day} {MONTHS[day.month-1]}"
 
 
-class Editor(QDialog):
+class Editor(Form):
     def __init__(self, owner, title, fields, save):
         super().__init__(owner)
         self.setWindowTitle(title)
-        self.setMinimumWidth(400)
         self.save = save
         self.inputs = {}
-        layout = QVBoxLayout(self)
+        layout = self.form
         layout.setContentsMargins(24, 22, 24, 22)
         layout.setSpacing(9)
         layout.addWidget(label(title, "heading"))
@@ -81,6 +81,10 @@ class Editor(QDialog):
         row.addWidget(accept)
         layout.addWidget(bar)
 
+    def showEvent(self, event):
+        self.fit_form(430)
+        super().showEvent(event)
+
     def submit(self):
         data = {}
         for key, widget in self.inputs.items():
@@ -94,6 +98,7 @@ class Editor(QDialog):
             self.save(**data)
         except (ValueError, LookupError, sqlite3.Error) as exc:
             self.error.setText(str(exc))
+            self.view.ensureWidgetVisible(self.error)
             return
         self.accept()
 
@@ -125,7 +130,7 @@ class DayButton(QPushButton):
         self.setObjectName("day")
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumHeight(58)
+        dimensions(self, min_height=58)
         self.setAcceptDrops(True)
         self.clicked.connect(lambda: owner.choose(self.day))
 
@@ -224,9 +229,9 @@ class Window(Base):
         self.switch_button = button("", self.switch, symbol="swap")
         folder_button = button("", lambda: open_path(self.desk.folder), "square", "folder")
         folder_button.setToolTip("Папка с базами")
-        folder_button.setFixedSize(36, 36)
+        dimensions(folder_button, width=36, height=36)
         for w in (self.mode, self.switch_button, folder_button):
-            self.bar.insertWidget(self.bar.count() - 2, w)
+            self.bar.insertWidget(self.bar.count() - 3, w)
 
         nav, row = box(True, gap=6)
         self.tabs = []
@@ -255,7 +260,7 @@ class Window(Base):
                 symbol,
             )
             step.setToolTip("Прошлая неделя" if direction < 0 else "Следующая неделя")
-            step.setFixedSize(36, 36)
+            dimensions(step, width=36, height=36)
             line.addWidget(step)
         calendar.addWidget(tools)
         days, strip = box(True, gap=8)
@@ -309,7 +314,7 @@ class Window(Base):
         self.restyle()
         self.refresh()
         self.resize(1080, 728)
-        self.setMinimumSize(930, 636)
+        self.setMinimumSize(420, 300)
         from preferences import install
 
         install(self)
@@ -527,7 +532,7 @@ class Window(Base):
         repeat = editor.inputs["weeks"]
         info = label("", "muted")
         info.setWordWrap(True)
-        editor.layout().insertWidget(editor.layout().count() - 2, info)
+        editor.form.insertWidget(editor.form.count() - 2, info)
 
         def preview():
             n = repeat.text().strip()
@@ -619,6 +624,11 @@ def check(app):
     with tempfile.TemporaryDirectory() as tmp:
         win = Window(tmp, test=True)
         win.show()
+        win.zoom_choice.textActivated.emit("125%")
+        app.processEvents()
+        assert win.gear.width() == 45 and win.options["zoom"] == "125%"
+        win.zoom.change(0)
+        assert win.gear.width() == 36 and win.options["zoom"] == "100%"
         from preferences import Preferences
 
         panel = Preferences(win, 2)
