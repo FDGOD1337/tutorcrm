@@ -59,8 +59,14 @@ def check(app, folder):
     assert [r["id"] for r in w.rows] == [1, 3]
     w.restore_action.click()
     assert w.selected()["id"] == 2
-    table.setFocus()
+    # The offscreen platform can defer activation until after the popup closes.
+    # WidgetShortcut is intentionally scoped to the table, not the entire window.
     app.processEvents()
+    w.activateWindow()
+    assert QTest.qWaitForWindowActive(w, 3000), "Schedule window did not regain activation"
+    table.setFocus(Qt.OtherFocusReason)
+    app.processEvents()
+    assert table.hasFocus(), f"Unexpected focus before Delete: {app.focusWidget()}"
     QTest.keyClick(table, Qt.Key_Delete)
     assert [r["id"] for r in w.rows] == [1, 3]
     w.undo_deletion()
