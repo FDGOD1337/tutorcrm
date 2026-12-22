@@ -1,0 +1,77 @@
+"""Local operations used by the desktop application. No HTTP or event loop."""
+from datetime import datetime
+from pathlib import Path
+
+from . import storage
+
+
+def number(value, label, low=1, high=1_000_000):
+    text = str(value).strip()
+    if not text.isdecimal() or len(text) > 10 or not low <= int(text) <= high:
+        raise ValueError(f"{label} — укажите целое число от {low} до {high}.")
+    return int(text)
+
+
+def parse_day(text):
+    try:
+        day = datetime.strptime(text.strip(), "%d.%m.%Y").date()
+    except ValueError:
+        raise ValueError("Введите дату в формате ДД.ММ.ГГГГ.") from None
+    if not 2000 <= day.year <= 2100:
+        raise ValueError("Год должен быть от 2000 до 2100.")
+    return day
+
+
+def minutes(text):
+    try:
+        clock = datetime.strptime(text.strip(), "%H:%M")
+    except ValueError:
+        raise ValueError("Введите время от 00:00 до 23:59.") from None
+    return clock.hour * 60 + clock.minute
+
+
+class Desk:
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.preference = self.folder / "mode.txt"
+        mode = self.preference.read_text().strip() if self.preference.exists() else "demo"
+        self.activate(mode != "work", remember=False)
+
+    def activate(self, demo, *, remember=True):
+        path = self.folder / ("demo.sqlite3" if demo else "tutor.sqlite3")
+        storage.initialize(path)
+        if demo:
+            storage.seed(path)
+        if remember:
+            self.preference.write_text("demo" if demo else "work")
+        self.demo = demo
+        self.path = path
+
+    def read(self):
+        with storage.connection(self.path) as db:
+            return storage.snapshot(db)
+
+    def student(self, name, subject, fee):
+        name, subject = " ".join(name.split()), subject.strip()
+        if not (1 <= len(name) <= 60 and 1 <= len(subject) <= 60):
+            raise ValueError("Имя и предмет должны содержать от 1 до 60 символов.")
+        with storage.connection(self.path, write=True) as db:
+            return storage.add_student(db, name, subject, number(fee, "Стоимость"))
+
+    def lesson(self, student_id, day, start, duration, fee):
+        date = parse_day(day)
+        with storage.connection(self.path, write=True) as db:
+            storage.schedule(db, student_id, date.isoformat(), minutes(start),
+                             number(duration, "Длительность", 15, 240), number(fee, "Стоимость"))
+        return date
+
+    def finish(self, lesson_id, status):
+        if status not in ("done", "cancelled"):
+            raise ValueError("Выберите итог занятия.")
+        with storage.connection(self.path, write=True) as db:
+            storage.finish(db, lesson_id, status)
+
+    def pay(self, lesson_id, amount):
+        with storage.connection(self.path, write=True) as db:
+            storage.pay(db, lesson_id, number(amount, "Сумма"))

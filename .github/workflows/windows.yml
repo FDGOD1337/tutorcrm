@@ -35,7 +35,7 @@ jobs:
         run: |
           python windows_version.py
           if ($LASTEXITCODE -ne 0) { throw "Version resource generation failed" }
-          python -m PyInstaller --clean --noconfirm --onefile --windowed --noupx --icon assets/app.ico --add-data "assets/app.ico:assets" --version-file build/version.txt --name TutorCRM --collect-submodules uvicorn --add-data "tutorcrm/static:tutorcrm/static" desktop.py
+          python -m PyInstaller --clean --noconfirm --onefile --windowed --noupx --icon assets/app.ico --add-data "assets/app.ico:assets" --version-file build/version.txt --name TutorCRM desktop.py
       - name: Check file properties
         run: |
           $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path 'dist/TutorCRM.exe').Path)
@@ -99,9 +99,9 @@ jobs:
             --target "$GITHUB_SHA" --title "TutorCRM $VERSION · Windows x64" \
             --notes 'Скачайте **TutorCRM.exe** в разделе Assets и запустите двойным кликом. Python и установка программы не требуются.
 
-          При первом запуске откроется деморежим. В окне TutorCRM можно выбрать рабочую базу. Данные хранятся в %LOCALAPPDATA%\TutorCRM отдельно от EXE. Чтобы остановить сервер, закройте окно запуска.
+          Теперь расписание, ученики и платежи открываются в собственном окне Windows. Для работы не нужны браузер, подключение к интернету и локальный сервер.
 
-          В свойствах файла указаны автор Илья Карпов, описание и версия. У программы появился собственный значок.
+          При первом запуске доступны вымышленные данные. Для своих занятий выберите «Перейти в рабочую базу». При обновлении закройте прежнюю версию. Базы и выбранный режим сохраняются в %LOCALAPPDATA%\TutorCRM.
 
           Происхождение сборки можно проверить через GitHub CLI.
 
