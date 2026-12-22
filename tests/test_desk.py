@@ -59,3 +59,23 @@ class DesktopTests(TestCase):
             self.desk.finish(1, "planned")
         with self.assertRaises(ValueError):
             self.desk.pay(1, "-10")
+
+    def test_move_does_not_overwrite(self):
+        desk = self.desk
+        desk.activate(False)
+        key = desk.student("Лев", "Физика", "900")
+        desk.lesson(key, "01.02.2027", "10:00", 60, 900)
+        desk.lesson(key, "02.02.2027", "10:15", 90, 800)
+        original = desk.read()["lessons"][0]
+        with self.assertRaises(storage.Conflict):
+            desk.move(original, "02.02.2027")
+        self.assertEqual(desk.read()["lessons"][0], original)
+        desk.move(original, "03.02.2027")
+        with self.assertRaises(storage.Conflict):
+            desk.move(original, "04.02.2027")
+        current = desk.read()["lessons"][-1]
+        self.assertEqual(current["day"], "2027-02-03")
+        self.assertEqual(current["id"], original["id"])
+        desk.finish(current["id"], "done")
+        with self.assertRaises(storage.Conflict):
+            desk.move(current, "04.02.2027")

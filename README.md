@@ -2,7 +2,7 @@
 
 **[Скачать TutorCRM.exe для Windows x64](https://github.com/FDGOD1337/tutorcrm/releases/latest/download/TutorCRM.exe)** · [Релиз и SHA-256](https://github.com/FDGOD1337/tutorcrm/releases/latest)
 
-Дважды щёлкните по EXE. Расписание откроется в **отдельном окне Windows**. Программа работает без браузера, локального сервера и подключения к интернету. Устанавливать Python не требуется.
+Расписание, ученики и платежи работают в одном окне без браузера и сервера. Чтобы перенести запланированный урок, перетащите его строку на другой день недели и подтвердите перенос. Для выбора даты вне недели нажмите «Перенести». Данные сохраняются в прежних базах.
 
 При первом запуске доступны четыре вымышленных ученика и восемь занятий. Для своих данных нажмите «Перейти в рабочую базу». При обновлении закройте старую версию и запустите новый EXE. Программа использует те же файлы в `%LOCALAPPDATA%\TutorCRM` и запоминает выбранный режим.
 
@@ -12,16 +12,29 @@
 
 Для резервного копирования нажмите «Папка с базами», закройте приложение и скопируйте `tutor.sqlite3`. Демонстрационные данные хранятся отдельно в `demo.sqlite3`.
 
+![Светлая тема](docs/light.png)
+
+[Тёмная тема](docs/dark.png) · [Интерфейс на PySide6](desktop.py) · [Библиотеки Qt](QT-NOTICES.txt)
+
+Для переключения темы нажмите кнопку в правом верхнем углу. Выбор сохранится после закрытия программы.
+
+Для запуска окна из исходников на Python 3.12 выполните команды в папке проекта.
+
+```powershell
+python -m pip install -r requirements-desktop.txt
+python desktop.py
+```
+
 <details>
 <summary>Сборка из исходников и проверка версии</summary>
 
 В виртуальном окружении Windows с Python 3.12 выполните команды из корня проекта.
 
 ```powershell
-python -m pip install "pyinstaller>=6.16,<7" -r requirements-dev.txt
+python -m pip install "pyinstaller>=6.16,<7" -r requirements-desktop.txt -r requirements-dev.txt
 python -m unittest -v
 python windows_version.py
-python -m PyInstaller --clean --noconfirm --onefile --windowed --noupx --icon assets/app.ico --add-data "assets/app.ico:assets" --version-file build/version.txt --name TutorCRM desktop.py
+python -m PyInstaller --clean --noconfirm --onefile --windowed --noupx --add-data "QT-NOTICES.txt:." --icon assets/app.ico --add-data "assets/app.ico:assets" --version-file build/version.txt --name TutorCRM desktop.py
 Start-Process -Wait -PassThru .\dist\TutorCRM.exe -ArgumentList '--self-test'
 ```
 
@@ -41,7 +54,7 @@ gh attestation verify .\TutorCRM.exe --repo FDGOD1337/tutorcrm --signer-workflow
 
 Локальная программа для одного репетитора. Показывает расписание на неделю, предупреждает о пересечениях занятий и считает остаток по каждому проведённому уроку.
 
-**Python 3.11+ · Tkinter · SQLite · FastAPI · JavaScript** · [Правила учёта](tutorcrm/storage.py) · [HTTP API](tutorcrm/api.py) · [Тесты](tests/test_api.py)
+**Python 3.11+ · PySide6 · SQLite · FastAPI · JavaScript** · [Правила учёта](tutorcrm/storage.py) · [HTTP API](tutorcrm/api.py) · [Тесты](tests/test_api.py)
 
 ### Дополнительный веб-интерфейс
 
@@ -64,13 +77,14 @@ gh attestation verify .\TutorCRM.exe --repo FDGOD1337/tutorcrm --signer-workflow
 
 ## Запуск из исходников на Windows
 
-Скачайте [архив с исходниками](https://github.com/FDGOD1337/tutorcrm/archive/refs/heads/main.zip), распакуйте и откройте PowerShell в папке с requirements.txt.
+Скачайте [архив с исходниками](https://github.com/FDGOD1337/tutorcrm/archive/refs/heads/main.zip), распакуйте и откройте PowerShell в папке с requirements-desktop.txt.
 
 ```powershell
+py -3 -m pip install -r requirements-desktop.txt
 py -3 desktop.py
 ```
 
-Для оконной версии достаточно Python с Tkinter. Запущенный из исходников `desktop.py` на Windows использует те же базы, что и EXE. Для изолированной проверки выполните `py -3 desktop.py --self-test`.
+Для оконной версии достаточно Python с PySide6. Запущенный из исходников `desktop.py` на Windows использует те же базы, что и EXE. Для изолированной проверки выполните `py -3 desktop.py --self-test`.
 
 ### Веб-версия для разработки
 
@@ -133,4 +147,4 @@ python -m tests.browser_smoke
 
 ## Ограничения
 
-Проект для портфолио на вымышленных данных. Рассчитан на личный компьютер и одного пользователя. Входа по паролю нет. Не открывайте сервер в интернет. Платежи записываются вручную, банковских операций нет. Статусы завершённых и отменённых уроков окончательные, отмена платежей через интерфейс пока не поддерживается. Для переноса запланированного занятия отмените его и создайте новое.
+Проект для портфолио на вымышленных данных. Рассчитан на личный компьютер и одного пользователя. Входа по паролю нет. Не открывайте сервер в интернет. Платежи записываются вручную, банковских операций нет. Статусы завершённых и отменённых уроков окончательные, отмена платежей через интерфейс пока не поддерживается. В оконной версии можно переносить запланированные уроки с сохранением времени и цены.

@@ -75,3 +75,19 @@ class Desk:
     def pay(self, lesson_id, amount):
         with storage.connection(self.path, write=True) as db:
             storage.pay(db, lesson_id, number(amount, "Сумма"))
+
+    def move(self, lesson, day):
+        """Move a planned lesson and recheck availability under the same write lock."""
+        target = parse_day(day).isoformat()
+        with storage.connection(self.path, write=True) as db:
+            row = db.execute("SELECT * FROM lessons WHERE id=?", (lesson["id"],)).fetchone()
+            if not row or row["status"] != "planned" or row["day"] != lesson["day"]:
+                raise storage.Conflict("Урок изменился. Обновите расписание.")
+            other = db.execute(
+                """SELECT 1 FROM lessons WHERE id!=? AND status!='cancelled' AND day=?
+                   AND start < ? AND start + duration > ? LIMIT 1""",
+                (row["id"], target, row["start"] + row["duration"], row["start"]),
+            ).fetchone()
+            if other:
+                raise storage.Conflict("Время занято. Выберите другой день.")
+            db.execute("UPDATE lessons SET day=? WHERE id=?", (target, row["id"]))

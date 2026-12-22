@@ -29,13 +29,13 @@ jobs:
           if ($v -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected MAJOR.MINOR.PATCH' }
           "value=$v" >> $env:GITHUB_OUTPUT
       - name: Install build dependencies
-        run: python -m pip install "pyinstaller>=6.16,<7" -r requirements-dev.txt
+        run: python -m pip install "pyinstaller>=6.16,<7" -r requirements-desktop.txt -r requirements-dev.txt
       - run: python -m unittest -v
       - name: Build Windows x64 executable
         run: |
           python windows_version.py
           if ($LASTEXITCODE -ne 0) { throw "Version resource generation failed" }
-          python -m PyInstaller --clean --noconfirm --onefile --windowed --noupx --icon assets/app.ico --add-data "assets/app.ico:assets" --version-file build/version.txt --name TutorCRM desktop.py
+          python -m PyInstaller --clean --noconfirm --onefile --windowed --noupx --add-data "QT-NOTICES.txt:." --icon assets/app.ico --add-data "assets/app.ico:assets" --version-file build/version.txt --name TutorCRM desktop.py
       - name: Check file properties
         run: |
           $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path 'dist/TutorCRM.exe').Path)
@@ -53,6 +53,7 @@ jobs:
             if (Test-Path self-test-error.txt) { Get-Content self-test-error.txt }
             throw 'Frozen self-test failed'
           }
+          Copy-Item QT-NOTICES.txt dist/
           $hash = (Get-FileHash dist/TutorCRM.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  TutorCRM.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
@@ -61,6 +62,7 @@ jobs:
           path: |
             dist/TutorCRM.exe
             dist/SHA256SUMS.txt
+            dist/QT-NOTICES.txt
           if-no-files-found: error
           retention-days: 7
 
@@ -95,13 +97,13 @@ jobs:
             if [ "$attempt" = 4 ]; then exit 1; fi
             sleep 5
           done
-          gh release create "v$VERSION" TutorCRM.exe SHA256SUMS.txt \
+          gh release create "v$VERSION" TutorCRM.exe SHA256SUMS.txt QT-NOTICES.txt \
             --target "$GITHUB_SHA" --title "TutorCRM $VERSION · Windows x64" \
             --notes 'Скачайте **TutorCRM.exe** в разделе Assets и запустите двойным кликом. Python и установка программы не требуются.
 
-          Теперь расписание, ученики и платежи открываются в собственном окне Windows. Для работы не нужны браузер, подключение к интернету и локальный сервер.
+          В версии 2.0 появились светлая и тёмная темы и новый интерфейс на Qt. Расписание, ученики и платежи работают в одном окне без браузера и сервера. Чтобы перенести запланированный урок, перетащите его строку на другой день недели и подтвердите перенос. Для выбора даты вне недели нажмите «Перенести». Данные сохраняются в прежних базах.
 
-          При первом запуске доступны вымышленные данные. Для своих занятий выберите «Перейти в рабочую базу». При обновлении закройте прежнюю версию. Базы и выбранный режим сохраняются в %LOCALAPPDATA%\TutorCRM.
+          Уведомления о библиотеках доступны в QT-NOTICES.txt.
 
           Происхождение сборки можно проверить через GitHub CLI.
 
