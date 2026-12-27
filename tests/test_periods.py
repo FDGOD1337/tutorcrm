@@ -22,6 +22,35 @@ class PeriodTests(TestCase):
     def month(self, day=date(2024, 1, 15), key=None):
         return report(self.desk.path, day, "month", key, today=date(2024, 1, 15))
 
+    def test_cancelled_lesson_and_late_payment_in_excel(self):
+        self.desk.lesson(self.one, "28.12.2023", "15:00", 60, 1500, weeks=3)
+        self.desk.finish(1, "done")
+        self.desk.pay(1, 500, "28.12.2023")
+        self.assertEqual(self.month(date(2023, 12, 28)).totals.due, 1000)
+
+        self.desk.pay(1, 1000, "02.01.2024")
+        self.desk.finish(2, "cancelled")
+        december = self.month(date(2023, 12, 28))
+        self.assertEqual(december.totals, Totals(done=1, minutes=60, earned=1500, received=500))
+
+        day = date(2024, 1, 2)
+        january = report(self.desk.path, day, "month", today=day)
+        self.assertEqual(
+            january.totals,
+            Totals(received=1000, planned=1, upcoming_minutes=60, expected=1500, cancelled=1),
+        )
+        target = self.desk.folder / "january.xlsx"
+        export(january, target)
+        book = load_workbook(target)
+        self.addCleanup(book.close)
+        totals = list(book["По ученикам"].values)[-1]
+        self.assertEqual(totals[3:6], (0, 1000, 0))
+        self.assertEqual(totals[9:11], (1500, 1))
+        payment = book["Поступления"][4]
+        self.assertEqual(payment[1].value.date(), day)
+        self.assertEqual(payment[2].value, 1000)
+        self.assertEqual(payment[3].value.date(), date(2023, 12, 28))
+
     def test_calendar(self):
         self.assertEqual(bounds(date(2025, 1, 1), "week"), (date(2024, 12, 30), date(2025, 1, 5)))
         self.assertEqual(bounds(date(2024, 2, 29), "month"), (date(2024, 2, 1), date(2024, 2, 29)))
