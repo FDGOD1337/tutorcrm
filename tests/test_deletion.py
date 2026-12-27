@@ -87,6 +87,7 @@ class DeletionTests(TestCase):
         copy = self.root / "2.4.0.sqlite3"
         self.d.backup(copy)
         with storage.connection(copy, write=True) as db:
+            db.execute("DROP TABLE payment_requests")
             db.execute("DROP TABLE archived_students")
         stale = Desk(self.root)
         self.d.delete("lesson", self.d.read()["lessons"][2])

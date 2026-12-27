@@ -30,14 +30,21 @@ function pair(a,b,cls) {
   div.append(node("b",a), node("small",b));
   return div;
 }
-async function api(path, method="GET", body) {
+async function api(path, method="GET", body, paymentKey) {
   const opts = {method};
   if (body) {
     opts.headers = {"Content-Type":"application/json"};
     opts.body = JSON.stringify(body);
   }
-  const response = await fetch("/api/"+path, opts);
-  const result = await response.json();
+  if (paymentKey) opts.headers["Idempotency-Key"] = paymentKey;
+  let response, result;
+  try {
+    response = await fetch("/api/"+path, opts);
+    result = await response.json();
+  } catch (error) {
+    if (paymentKey) throw Error("Нет подтверждения оплаты. Повторите ту же сумму в этой форме.");
+    throw error;
+  }
   if (!response.ok) throw Error(typeof result.detail === "string" ? result.detail : "Проверьте поля формы");
   return result;
 }
@@ -163,9 +170,11 @@ function finish(l,status) {
     ()=>api("lessons/"+l.id,"PATCH",{status}),done?"Подтвердить":"Отменить урок");
 }
 function payment(l) {
+  // Retries in this dialog are one intent. Opening a new dialog starts a new payment.
+  const key = crypto.randomUUID();
   form("Внести оплату",[node("p",l.name+" · осталось "+money(l.due)),
-    field("Получено, ₽","amount","number",l.due,{min:1,max:l.due}),node("p","Проверьте сумму. Внесённый платёж нельзя отменить.")],
-    f=>api("lessons/"+l.id+"/payments","POST",{amount:+f.amount}),"Записать платёж");
+    field("Получено, ₽","amount","number",l.due,{min:1,max:l.due}),node("p","Проверьте сумму перед записью.")],
+    f=>api("lessons/"+l.id+"/payments","POST",{amount:+f.amount},key),"Записать платёж");
 }
 $("form").onsubmit=async event=>{
   event.preventDefault();

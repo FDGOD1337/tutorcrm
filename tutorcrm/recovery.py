@@ -7,7 +7,8 @@ from . import storage
 
 LEGACY = ("students", "lessons", "payments", "payment_dates")
 V240 = LEGACY + ("student_options", "lesson_rates")
-TABLES = V240 + ("archived_students",)
+V241 = V240 + ("archived_students",)
+TABLES = V241 + ("payment_requests",)
 
 
 def validate(db):
@@ -62,9 +63,11 @@ def restore(desk, source):
         tables = {name for (name,) in src.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
         )}
-        source_tables = next((schema for schema in (LEGACY, V240, TABLES) if tables == set(schema)), None)
+        source_tables = next(
+            (schema for schema in (LEGACY, V240, V241, TABLES) if tables == set(schema)), None
+        )
         if not source_tables or src.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-            raise ValueError("Нужна целая резервная копия TutorCRM 2.3 или 2.4.")
+            raise ValueError("Нужна целая резервная копия TutorCRM с поддерживаемой структурой.")
         with desk.session(write=True) as db:
             for table in source_tables:
                 sql = "SELECT sql FROM sqlite_master WHERE type='table' AND name=?"

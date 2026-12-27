@@ -1,9 +1,9 @@
 """Local HTTP interface. No external services or accounts."""
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -38,6 +38,17 @@ class Status(Input):
 
 class Payment(Input):
     amount: int = Field(strict=True, gt=0, le=1_000_000)
+
+
+class PaymentReceipt(BaseModel):
+    id: int
+
+
+PaymentKey = Annotated[str | None, Header(
+    alias="Idempotency-Key", min_length=1, max_length=128,
+    pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+    description="Один ключ на платёж. При повторной отправке используйте прежний ключ.",
+)]
 
 
 def create_app(path, *, demo=False):
@@ -99,11 +110,21 @@ def create_app(path, *, demo=False):
             store.finish(db, lesson_id, data.status)
         return {"status": data.status}
 
-    @app.post("/api/lessons/{lesson_id}/payments", status_code=201)
-    def payment(lesson_id: int, data: Payment):
+    @app.post("/api/lessons/{lesson_id}/payments", status_code=201, responses={
+        200: {"model": PaymentReceipt, "description": "Повтор ранее учтённого платежа"},
+        404: {"description": "Занятие не найдено"},
+        409: {"description": "Конфликт ключа, статуса занятия или остатка долга"},
+    })
+    def payment(lesson_id: int, data: Payment, request: Request, response: Response,
+                key: PaymentKey = None) -> PaymentReceipt:
+        """Записать оплату. Без ключа каждый запрос считается отдельным платежом."""
+        if len(request.headers.getlist("Idempotency-Key")) > 1:
+            raise HTTPException(422, "Укажите Idempotency-Key только один раз.")
         if not 0 < lesson_id < 2**63:
             raise store.Missing("Занятие не найдено")
         with store.connection(path, write=True) as db:
-            return {"id": store.pay(db, lesson_id, data.amount)}
+            payment_id, created = store.record_payment(db, lesson_id, data.amount, key)
+        response.status_code = 201 if created else 200
+        return PaymentReceipt(id=payment_id)
 
     return app
