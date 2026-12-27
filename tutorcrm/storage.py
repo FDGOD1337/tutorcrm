@@ -45,6 +45,10 @@ CREATE TABLE IF NOT EXISTS lesson_rates (
     lesson_id INTEGER PRIMARY KEY REFERENCES lessons(id) ON DELETE CASCADE,
     hourly_rate INTEGER NOT NULL CHECK(hourly_rate BETWEEN 1 AND 1000000)
 );
+CREATE TABLE IF NOT EXISTS payment_requests (
+    request_key TEXT PRIMARY KEY NOT NULL CHECK(length(request_key) BETWEEN 1 AND 128),
+    payment_id INTEGER UNIQUE REFERENCES payments(id) ON DELETE SET NULL
+);
 """
 
 
@@ -130,6 +134,32 @@ def pay(db, lesson_id, amount):
     return db.execute(
         "INSERT INTO payments(lesson_id,amount) VALUES(?,?)", (lesson_id, amount)
     ).lastrowid
+
+
+def record_payment(db, lesson_id, amount, request_key=None):
+    """Return (payment id, created). The caller holds a BEGIN IMMEDIATE transaction."""
+    if request_key is None:
+        return pay(db, lesson_id, amount), True
+
+    # Look up the receipt before checking the debt. A successful first attempt
+    # may already have paid the lesson in full.
+    prior = db.execute(
+        """SELECT r.payment_id, p.lesson_id, p.amount
+           FROM payment_requests r LEFT JOIN payments p ON p.id=r.payment_id
+           WHERE r.request_key=?""", (request_key,)
+    ).fetchone()
+    if prior:
+        # A deleted payment's rowid can be reused. Keep its key retired.
+        if prior["payment_id"] is None:
+            raise Conflict("Платёж исправлен или удалён. Проверьте историю оплат.")
+        if (prior["lesson_id"], prior["amount"]) != (lesson_id, amount):
+            raise Conflict("С этим ключом уже зарегистрирован другой платёж.")
+        return prior["payment_id"], False
+
+    payment_id = pay(db, lesson_id, amount)
+    db.execute("INSERT INTO payment_requests(request_key,payment_id) VALUES(?,?)",
+               (request_key, payment_id))
+    return payment_id, True
 
 
 def check_lesson(db, original):

@@ -228,6 +228,9 @@ class Desk:
             ).fetchone()
             if not limit or amount > limit[0]:
                 raise storage.Conflict("С учётом других платежей сумма превышает стоимость урока.")
+            if amount != row["amount"]:
+                # A corrected amount must not become a successful replay of another request.
+                db.execute("UPDATE payment_requests SET payment_id=NULL WHERE payment_id=?", (key,))
             db.execute("UPDATE payments SET amount=? WHERE id=?", (amount, key))
             db.execute("""INSERT INTO payment_dates VALUES(?,?)
                           ON CONFLICT(payment_id) DO UPDATE SET paid_on=excluded.paid_on""",

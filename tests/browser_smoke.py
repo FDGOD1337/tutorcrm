@@ -28,10 +28,30 @@ def check(url):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.screenshot(path=shots / "phone.png", full_page=True)
         page.locator('[data-tab="due"]').click()
-        page.get_by_text("Внести оплату", exact=True).click()
-        page.locator('[name="amount"]').fill("1000")
+        receipts = []
+
+        def lose_first_response(route):
+            # The first payment commits, but the browser never receives its receipt.
+            response = route.fetch()
+            receipts.append((route.request.headers["idempotency-key"], response.status))
+            if len(receipts) == 1:
+                route.abort()
+            else:
+                route.fulfill(response=response)
+
+        page.route("**/api/lessons/*/payments", lose_first_response)
+        page.get_by_role("button", name="Внести оплату", exact=True).click()
+        page.locator('[name="amount"]').fill("200")
+        page.locator("#save").click()
+        expect(page.locator("#error")).to_contain_text("Повторите ту же сумму")
+        page.locator("#save").click()
+        expect(page.locator(".item .amount b")).to_contain_text("800")
+        page.get_by_role("button", name="Внести оплату", exact=True).click()
+        expect(page.locator('[name="amount"]')).to_have_value("800")
         page.locator("#save").click()
         expect(page.locator(".empty")).to_have_text("Все проведённые уроки оплачены")
+        assert [status for _, status in receipts] == [201, 200, 201]
+        assert receipts[0][0] == receipts[1][0] != receipts[2][0]
         page.locator("#new-student").click()
         page.locator('[name="name"]').fill("Тест")
         page.locator('[name="subject"]').fill("Алгебра")

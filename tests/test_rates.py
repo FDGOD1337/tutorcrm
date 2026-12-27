@@ -75,6 +75,7 @@ class RateTests(TestCase):
         old = self.folder / "old.sqlite3"
         self.d.backup(old)
         with storage.connection(old, write=True) as db:
+            db.execute("DROP TABLE payment_requests")
             db.execute("DROP TABLE archived_students")
             db.execute("DROP TABLE lesson_rates")
             db.execute("DROP TABLE student_options")
